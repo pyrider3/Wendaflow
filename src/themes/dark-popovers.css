@@ -33,18 +33,18 @@
   color: var(--pop-muted); opacity: 0.55;
 }
 
-/* Card colours: pastel tints vanish on dark surfaces, so lift them to a visible hue.
-   Swatch and card use the same recipe, so the chip looks like the card it makes. */
-@supports (color: oklch(from red l c h)) {
-  :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .ix-swatch:not(.plain) {
-    background: oklch(from var(--swatch) 0.62 min(calc(c * 6), 0.15) h);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
-  }
-  :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .ix-swatch.active:not(.plain) {
-    box-shadow: 0 0 0 2px var(--sx-bg), 0 0 0 4px var(--sx-accent);
-  }
-  :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
-    :is(.node.colored, article.node[style*="--node-tint"]) {
-    background: color-mix(in srgb, oklch(from var(--node-tint) 0.55 min(calc(c * 6), 0.15) h) 34%, var(--dark-panel)) !important;
-  }
+/* Card colours: low-chroma pastels (#edf7f1 sage, #eef6ff sky) lose their hue to `none` (0° red)
+   in Chromium's `oklch(from ...)` relative color conversion. Use explicit dark-safe accents so
+   every swatch and coloured card keeps its true hue on dark surfaces. */
+:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .ix-swatch:not(.plain) {
+  background: var(--swatch-dark, var(--swatch));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .ix-swatch.active:not(.plain) {
+  box-shadow: 0 0 0 2px var(--sx-bg), 0 0 0 4px var(--sx-accent);
+}
+:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+  :is(.node.colored, article.node[style*="--node-tint"]) {
+  background: color-mix(in srgb, var(--node-accent, var(--node-tint)) 28%, var(--dark-panel)) !important;
+  border-color: color-mix(in srgb, var(--node-accent, var(--node-tint)) 52%, var(--dark-border));
 }

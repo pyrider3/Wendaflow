@@ -33,6 +33,8 @@
   :root .app-shell .composer { left: 50%; width: calc(100% - 20px); bottom: calc(68px + env(safe-area-inset-bottom)); }
   :root .app-shell .composer-bottom { row-gap: 8px; }
   :root .app-shell .undo-toast { top: calc(60px + env(safe-area-inset-top)); bottom: auto; }
+  :root .app-shell .multi-selection-bar { left: 10px; top: calc(60px + env(safe-area-inset-top)); }
+  :root .app-shell .canvas-hint + .multi-selection-bar { top: calc(98px + env(safe-area-inset-top)); }
   :root .app-shell .minimap { right: 10px; top: calc(60px + env(safe-area-inset-top)); bottom: auto; }
   :root .app-shell .ix { bottom: calc(66px + env(safe-area-inset-bottom)); height: min(62%, 520px); }
 

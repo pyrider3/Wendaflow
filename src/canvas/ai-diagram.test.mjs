@@ -55,3 +55,35 @@ test('reference lines are capped so a chatty model cannot bury the diagram',()=>
   assert.equal(d.edges.filter(e=>e.kind==='reference').length,3);
   assert.equal(d.edges.filter(e=>e.kind==='parent').length,17);
 });
+
+test('short tributary branches align next to their merge target instead of stretching from column 0',()=>{
+  const flow=JSON.stringify({
+    nodes:[
+      {id:'n1',title:'搜索',parents:[]},
+      {id:'n2',title:'导入',parents:['n1']},
+      {id:'n3',title:'审计打分',parents:['n2']},
+      {id:'n4',title:'生成见面礼',parents:['n3']},
+      {id:'n5',title:'【你手动发邮件】',parents:['n4'],color:'amber'},
+      {id:'n6',title:'跟踪打开/回复',parents:['n5','n8']},
+      {id:'n7',title:'有人来咨询',parents:[]},
+      {id:'n8',title:'bot 接待',parents:['n7']},
+    ],
+  });
+  const parsed=parseDiagram(flow);
+  const {nodes}=applyDiagram([],parsed,{origin:{x:100,y:50},stamp:10});
+  const by=Object.fromEntries(nodes.map(n=>[n.title,n]));
+  // Forward reference n8 -> n6 resolves cleanly without needing an invented merge node.
+  assert.equal(nodes.length,8);
+  assert.equal(by['跟踪打开/回复'].parentId,by['【你手动发邮件】'].id);
+  assert.deepEqual(by['跟踪打开/回复'].extraParentIds,[by['bot 接待'].id]);
+  // Tributary branch pulls right to sit directly under columns 3 and 4 next to the merge target.
+  assert.equal(by['bot 接待'].x,by['【你手动发邮件】'].x);
+  assert.equal(by['有人来咨询'].x,by['生成见面礼'].x);
+  assert.ok(by['bot 接待'].y>by['【你手动发邮件】'].y);
+  // Highlight color maps cleanly to the canvas palette.
+  assert.equal(by['【你手动发邮件】'].color,'#fff4dc');
+  // Prompt enforces fidelity and forbids inventing nodes or unsolicited refs.
+  const prompt=diagramPrompt('搜索 → 导入');
+  assert.match(prompt,/忠实还原优先/);
+  assert.match(prompt,/不要擅自增删节点/);
+});

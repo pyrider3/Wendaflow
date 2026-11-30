@@ -55,8 +55,21 @@ export function connectionPath(kind,source,target,sourceSize,targetSize){
     const handle=kv+(kh-kv)*w;
     return `M ${start.x} ${start.y} C ${start.x+start.nx*handle} ${start.y+start.ny*handle}, ${end.x+end.nx*handle} ${end.y+end.ny*handle}, ${end.x} ${end.y}`;
   }
-  const x1=source.x+sourceSize.width/2,y1=source.y+sourceSize.height,x2=target.x+targetSize.width/2,y2=target.y,bend=Math.max(46,Math.abs(y2-y1)*.36);
-  return `M ${x1} ${y1} C ${x1} ${y1+bend}, ${x2} ${y2-bend}, ${x2} ${y2}`;
+  // Relation lines (reference / merge):
+  // - Same-row horizontal links arch cleanly over the top instead of slicing through cards between them.
+  // - Upward vertical links connect top → bottom cleanly instead of looping through both cards.
+  const sw=sourceSize.width,sh=sourceSize.height,tw=targetSize.width,th=targetSize.height;
+  const scx=source.x+sw/2,scy=source.y+sh/2,tcx=target.x+tw/2,tcy=target.y+th/2;
+  if(Math.abs(tcy-scy)<Math.max(sh,th)*.85&&Math.abs(tcx-scx)>(sw+tw)/2){
+    const topY=Math.min(source.y,target.y),arch=Math.min(130,Math.max(54,Math.abs(tcx-scx)*.16));
+    return `M ${scx} ${source.y} C ${scx} ${topY-arch}, ${tcx} ${topY-arch}, ${tcx} ${target.y}`;
+  }
+  if(source.y>=target.y+th){
+    const y1=source.y,y2=target.y+th,bend=Math.max(46,Math.abs(y2-y1)*.36);
+    return `M ${scx} ${y1} C ${scx} ${y1-bend}, ${tcx} ${y2+bend}, ${tcx} ${y2}`;
+  }
+  const y1=source.y+sh,y2=target.y,bend=Math.max(46,Math.abs(y2-y1)*.36);
+  return `M ${scx} ${y1} C ${scx} ${y1+bend}, ${tcx} ${y2-bend}, ${tcx} ${y2}`;
 }
 export class ConnectionGeometry {
   constructor({getNode,getSize,requestFrame=callback=>requestAnimationFrame(callback),cancelFrame=id=>cancelAnimationFrame(id)}){

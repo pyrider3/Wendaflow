@@ -58,7 +58,7 @@ export function AppearancePanel({
         </Row>
         <Row
           title={tr("画布操作提示", "Canvas hints")}
-          hint={tr("在画布底部显示操作提示条。框选时的模式提示仍会显示。", "Show the gesture hints at the bottom of the canvas. Selection mode feedback still appears while selecting.")}
+          hint={tr("在画布上显示操作提示条。", "Show the gesture hints bar on the canvas.")}
         >
           <Switch
             checked={canvasHints}

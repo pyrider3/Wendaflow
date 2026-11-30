@@ -1,4 +1,5 @@
 import React from "react";
+import { groupAccentColor } from "../../cards/GroupFrame.jsx";
 
 // Small controls used only by the card inspector. Colours come from the --sx-*
 // tokens (see ../settings/settings.css), so every theme is covered.
@@ -81,7 +82,7 @@ export function Swatches({ colors, value, labelFor, onPick }) {
           key={id}
           type="button"
           className={cx("ix-swatch", (value || "") === color && "active", !color && "plain")}
-          style={{ "--swatch": color || "transparent" }}
+          style={{ "--swatch": color || "transparent", ...(color ? { "--swatch-dark": groupAccentColor(color) } : {}) }}
           aria-label={labelFor(id)}
           aria-pressed={(value || "") === color}
           title={labelFor(id)}

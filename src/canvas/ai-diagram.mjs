@@ -3,20 +3,35 @@
 import {reachesUp} from './parents.mjs';
 
 export const MAX_DIAGRAM_NODES = 40;
-const COLUMN_GAP = 300, ROW_GAP = 130;
+const COLUMN_GAP = 300, ROW_GAP = 156;
+const DIAGRAM_COLORS = {
+  sage: '#edf7f1',
+  green: '#edf7f1',
+  amber: '#fff4dc',
+  yellow: '#fff4dc',
+  orange: '#fff4dc',
+  rose: '#fff0f0',
+  red: '#fff0f0',
+  sky: '#eef6ff',
+  blue: '#eef6ff',
+  lilac: '#f5efff',
+  purple: '#f5efff',
+  violet: '#f5efff',
+};
 
 export function diagramPrompt(request, existing = []) {
   const known = existing.slice(0, 60).map(n => `${n.id}: ${String(n.title || '').replace(/\s+/g, ' ').slice(0, 40)}`).join('\n');
   return [
     '你是画布绘图助手。把用户的要求画成一张由节点和连线组成的图。',
-    '只返回一个 JSON 对象，不要解释，不要 Markdown 代码围栏。每个节点自带它的连线，并且按依赖顺序输出（上游节点在前），画布会边收边画：',
-    '{"nodes":[{"id":"n1","title":"节点标题（不超过 20 字）","body":"可选，一句补充","parents":[],"refs":[]},{"id":"n2","title":"…","parents":["n1"],"refs":[]}]}',
+    '只返回一个 JSON 对象，不要解释，不要 Markdown 代码围栏。按上游在前、下游在后的顺序输出，画布会边收边画：',
+    '{"nodes":[{"id":"n1","title":"节点标题（不超过 20 字）","body":"可选，无须补充可留空","parents":[]},{"id":"n2","title":"…","parents":["n1"]}]}',
     '规则：',
     `- id 用 n1、n2… 且不重复，至多 ${MAX_DIAGRAM_NODES} 个节点。`,
-    '- parents：它的上游、来源或前一步（画成父子线）；多个上游汇入同一节点就写多个。只能引用已经出现过的节点。',
-    '- refs：只用于真正的回路或反馈（后面的结果回头影响前面），整张图最多 3 条；普通的先后、包含、依赖关系一律用 parents，不要写 refs。大多数图应当没有 refs。',
-    '- 标题和补充使用与用户要求相同的语言；标题要短。',
-    '- 每个节点只放一个要点：body 最多一句（约 40 字）。内容多就拆成下一层的子节点，宁可分三四层，也不要把很多内容塞进一个节点；每个节点的子节点保持在 3–7 个。',
+    '- 忠实还原优先：如果用户已经给出了明确的步骤、节点、箭头或分支/汇入结构（例如 A → B、多条线汇入同一节点、↑ 指向某一步），必须严格按用户给出的节点和指向画出来——不要擅自增删节点，不要为了合并两条线而凭空编造额外的汇总节点，也不要添加用户未提到的虚线回路。',
+    '- parents：指向该节点的上游或前一步（画成实线箭头）；如果另一条支线也汇入这个节点，直接把两条支线的上游 id 都写进同一个目标节点的 parents（先把所有上游分支节点输出完，再输出汇入目标节点；即使上游节点写在后面也允许引用其 id）。',
+    '- refs：可选字段，**仅当用户明确提到回路、反馈或回头影响前面步骤时才填写**，平时省略；普通的先后、包含、汇入关系一律用 parents，不要凭空脑补 refs。',
+    '- color：可选字段（sage / amber / rose / sky / lilac），仅在用户用【…】或文字明显强调人工介入/关键节点时给该节点加高亮，其余省略。',
+    '- 标题和补充使用与用户要求相同的语言；标题尽量保留用户的核心用词。用户已给出具体流程时 body 可留空或写极短说明；只有用户给的是宽泛主题、没有具体步骤时，才主动拆分子节点（每层 3–7 个，每节点 body 最多一句）。',
     known ? `画布上已有这些节点，parents/refs 里可用它们的 id 把新节点接到旧节点上：\n${known}` : '',
     `用户要求：${request}`
   ].filter(Boolean).join('\n');
@@ -50,8 +65,10 @@ export function parseDiagram(text, existingIds = [], { partial = false } = {}) {
   for (const item of scanObjects(raw, 'nodes')) {
     const id = String(item?.id ?? '').trim(), title = String(item?.title ?? '').trim().slice(0, 80);
     if (!id || !title || ids.has(id) || known.has(id) || nodes.length >= MAX_DIAGRAM_NODES) continue;
+    const rawColor = String(item?.color ?? '').trim().toLowerCase();
+    const color = DIAGRAM_COLORS[rawColor] || (/^#[0-9a-f]{6}$/i.test(rawColor) ? rawColor : '');
     ids.add(id);
-    nodes.push({ id, title, body: String(item.body ?? '').trim().slice(0, 400) });
+    nodes.push({ id, title, body: String(item.body ?? '').trim().slice(0, 400), ...(color ? { color } : {}) });
     for (const from of Array.isArray(item.parents) ? item.parents : []) embedded.push({ from: String(from), to: id, kind: 'parent' });
     for (const to of Array.isArray(item.refs) ? item.refs : []) embedded.push({ from: id, to: String(to), kind: 'reference' });
   }
@@ -99,7 +116,9 @@ export function applyDiagram(existing, diagram, { origin, stamp = Date.now(), au
     }
   }
 
-  // Layer = longest path through new parents, so arrows run left to right.
+  // Layer = longest path through new parents, then pull shorter tributary branches right
+  // toward the downstream node they feed into so arrows stay compact instead of stretching
+  // across empty columns from column 0.
   const depth = new Map();
   const depthOf = (id, trail = new Set()) => {
     if (depth.has(id)) return depth.get(id);
@@ -110,6 +129,24 @@ export function applyDiagram(existing, diagram, { origin, stamp = Date.now(), au
     trail.delete(id); depth.set(id, value); return value;
   };
   diagram.nodes.forEach(n => depthOf(n.id));
+  const newChildren = new Map(diagram.nodes.map(n => [n.id, []]));
+  for (const n of diagram.nodes) {
+    for (const p of parents.get(n.id) || []) {
+      if (isNew(p)) newChildren.get(p).push(n.id);
+    }
+  }
+  const anchoredToExisting = new Set(
+    diagram.nodes.filter(n => (parents.get(n.id) || []).some(p => !isNew(p))).map(n => n.id),
+  );
+  // Descending initial depth is a valid reverse topological order for every DAG edge.
+  const revTopo = [...diagram.nodes].sort((a, b) => depth.get(b.id) - depth.get(a.id));
+  for (const n of revTopo) {
+    if (anchoredToExisting.has(n.id)) continue;
+    const kids = newChildren.get(n.id);
+    if (!kids?.length) continue;
+    const targetCol = Math.min(...kids.map(cid => depth.get(cid))) - 1;
+    if (targetCol > depth.get(n.id)) depth.set(n.id, targetCol);
+  }
   const anchor = diagram.nodes.map(n => parents.get(n.id).find(p => !isNew(p))).find(Boolean);
   const anchorNode = anchor ? byId.get(anchor) : null;
   const baseX = anchorNode ? anchorNode.x + COLUMN_GAP : origin.x;
@@ -136,6 +173,7 @@ export function applyDiagram(existing, diagram, { origin, stamp = Date.now(), au
     const rec = working.get(idMap.get(n.id));
     const card = { id: idMap.get(n.id), type: 'thought', author, model: null, title: n.title, content: n.body, prompt: null,
       parentId: rec.parentId || null, x, y, status: 'done', attachments: [] };
+    if (n.color) card.color = n.color;
     if (rec.extraParentIds?.length) card.extraParentIds = rec.extraParentIds;
     const rel = relations.get(n.id);
     if (rel.length) card.relations = rel.map((r, k) => ({ id: `${card.id}-rel-${k}`, ...r }));

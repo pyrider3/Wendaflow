@@ -50,7 +50,7 @@
   :is(.node.colored, article.node[style*="--node-tint"]) {
   background: color-mix(
     in srgb,
-    var(--node-tint) 18%,
+    var(--node-accent, var(--node-tint)) 28%,
     var(--dark-panel)
   ) !important;
 }

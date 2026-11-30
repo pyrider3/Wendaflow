@@ -576,28 +576,44 @@
 /* Multi-selection bar: inline "Group into section" button */
 .multi-selection-bar {
   position: absolute;
-  top: 103px;
-  left: 72px;
+  top: 78px;
+  left: 68px;
   z-index: 9;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   pointer-events: auto;
 }
+.canvas-hint + .multi-selection-bar {
+  top: 116px;
+}
 .multi-selection-bar[hidden] { display: none; }
-.multi-selection-bar .multi-selection-count {
+:root .app-shell .multi-selection-bar .multi-selection-count {
   position: static;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--sx-line, rgba(87, 138, 112, .28));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sx-bg, #ffffff) 88%, transparent);
+  color: var(--sx-text, #277250);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--sx-text, #101e18) 10%, transparent);
+  backdrop-filter: blur(12px);
   pointer-events: none;
 }
 .multi-selection-action {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-block-size: 30px;
-  padding: 4px 11px;
+  min-block-size: 32px;
+  padding: 4px 12px;
   border: 1px solid color-mix(in oklab, var(--sx-accent, #1b7556) 45%, var(--sx-line, #cbd8d0));
   border-radius: 999px;
-  background: var(--sx-raised, #ffffff);
+  background: color-mix(in srgb, var(--sx-accent-soft, #eef7f2) 92%, var(--sx-bg, #ffffff));
   color: var(--sx-accent, #1b7556);
   font-size: 0.75rem;
   font-weight: 600;

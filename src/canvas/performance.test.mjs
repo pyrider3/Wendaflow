@@ -148,3 +148,19 @@ test('parent line endpoint and incoming arrowhead never enter the interior of th
     }
   }
 });
+
+test('same-row relation curves arch cleanly above intermediate cards instead of slicing across them',()=>{
+  const size={width:224,height:110},nums=d=>d.match(/-?[\d.]+/g).map(Number);
+  const [x1,y1,c1x,c1y,c2x,c2y,x2,y2]=nums(connectionPath('relation',{x:1500,y:50},{x:600,y:50},size,size));
+  // Leaves top of source, arches well above y=50, enters top of target.
+  assert.equal(y1,50);
+  assert.equal(y2,50);
+  assert.ok(c1y<0&&c2y<0,`expected over-the-top arch above row, got c1y=${c1y}, c2y=${c2y}`);
+  assert.equal(x1,1612);
+  assert.equal(x2,712);
+  // Upward vertical relation connects top of lower card to bottom of upper card.
+  const up=nums(connectionPath('relation',{x:100,y:320},{x:100,y:50},size,size));
+  assert.equal(up[1],320);
+  assert.equal(up[7],160);
+  assert.ok(up[3]<320&&up[5]>160);
+});

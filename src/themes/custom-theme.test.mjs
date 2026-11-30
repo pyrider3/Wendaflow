@@ -53,3 +53,12 @@ test('blueprint theme uses cyanotype crosshairs, square drafting frames, oklab f
   assert.match(css, /:root\[data-theme="blueprint"\]\s+\.canvas\s+\.node::after\s*\{[^}]*inset:\s*3px;/s);
   assert.match(css, /@media \(forced-colors: active\)\s*\{[^}]*:root\[data-theme="blueprint"\]/s);
 });
+
+test('dark theme card and swatch coloring avoids Chromium oklch(from ...) powerless-hue red shift', () => {
+  const darkPopovers = fs.readFileSync(new URL('./dark-popovers.css', import.meta.url), 'utf8');
+  const darkControls = fs.readFileSync(new URL('./dark-controls.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(darkPopovers, /oklch\(from\s+var\(--(?:node-tint|swatch)\)/);
+  assert.match(darkPopovers, /var\(--node-accent,\s*var\(--node-tint\)\)/);
+  assert.match(darkPopovers, /var\(--swatch-dark,\s*var\(--swatch\)\)/);
+  assert.match(darkControls, /var\(--node-accent,\s*var\(--node-tint\)\)/);
+});
