@@ -5,4 +5,6 @@
 .personal-cloud{background:#f8faf8;color:#243c31;--border:#ccd9d2;--input-bg:#fff}:root[data-theme="contrast-black"] .personal-cloud,:root[data-theme="aurora"] .personal-cloud,:root[data-theme="dusk"] .personal-cloud,:root[data-theme="ocean"] .personal-cloud,:root[data-theme="obsidian"] .personal-cloud{background:#22282b;color:#edf3ef;--border:#53635c;--input-bg:#171e1b}.personal-cloud-overlay{font-family:Inter,"Noto Sans SC",system-ui,sans-serif}
 
 .personal-cloud-overlay{align-items:flex-start}.personal-cloud{box-sizing:border-box;height:auto;max-height:100%;}.cloud-empty{padding:18px 10px}
-@media(max-width:600px){.app-shell .cloud-account-button{position:fixed;right:12px;top:14px;max-width:115px;background:#f8faf8;color:#243c31;z-index:90}:root[data-theme="contrast-black"] .cloud-account-button,:root[data-theme="aurora"] .cloud-account-button,:root[data-theme="dusk"] .cloud-account-button,:root[data-theme="ocean"] .cloud-account-button,:root[data-theme="obsidian"] .cloud-account-button{background:#22282b;color:#edf3ef}}
+.cloud-account-button{display:inline-flex;align-items:center;gap:5px}.cloud-account-label{overflow:hidden;text-overflow:ellipsis}
+/* On a phone the top bar has no room for words: the cloud button stays in the row as an icon, like its neighbours. */
+@media(max-width:700px){.app-shell .topbar .cloud-account-button{flex:none;width:44px;min-width:44px;max-width:44px;padding:0;justify-content:center;font-size:17px}.app-shell .topbar .cloud-account-button .cloud-account-label{display:none}}

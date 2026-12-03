@@ -78,7 +78,7 @@ async function save() {
 }
 async function init() {
   settings = await window.notificationManager.settings();
-  $('#publicUrl').value = 'https://api.qnjyxh.xyz';
+  $('#publicUrl').value = 'https://wendaflow.qnjyxh.xyz';
   $('#port').value = settings.port || 8788;
   $('#token').value = settings.adminToken || '';
   await refresh();

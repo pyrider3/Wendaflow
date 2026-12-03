@@ -40,3 +40,9 @@ The tool checks SQLite integrity and revokes restored sessions. Stop the service
 
 
 Deployed on 2026-11-01 at https://api.qnjyxh.xyz/ using /opt/wendaflow/releases/20261101-personal-cloud. Daily backup timer enabled; the initial encrypted snapshot was decrypted into a separate staging directory and passed integrity checks. An independent review of light/dark/mobile screenshots prompted a content-sized panel, a clear New local canvas action when no canvas is open, and removal of redundant labels. Motion uses short panel/list entrances and button feedback, with reduced-motion support.
+
+## Host and desktop sync (2026-12)
+
+The single public host is now https://wendaflow.qnjyxh.xyz/ (website at `/`, web app at `/app/`, API at `/api/`, notifications at `/v1/`); api.qnjyxh.xyz is retired. Deploy with `deployment/deploy-wendaflow.sh`; the one-time move of the website and the cloud database from the old host is `deployment/migrate-from-api.sh`.
+
+The desktop app uses the same accounts. Its local backend relays `/cloud/*` to `WENDAFLOW_CLOUD_REMOTE` (default `https://wendaflow.qnjyxh.xyz/api`, `off` disables it), sending the site's Origin and keeping the session cookie in `<data dir>/cloud-session.json` (mode 0600), because browsers never send the cloud's SameSite=Strict cookie from another site. Only loopback pages may use the relay. So the same canvas opened from the cloud panel on a phone (web app) and on the desktop stays in sync through the 15-second poll and compare-and-swap revisions described above.

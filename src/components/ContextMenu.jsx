@@ -4,6 +4,12 @@ import "./context-menu.css";
 
 function MenuIcon({ name }) {
   switch (name) {
+    case "thread":
+      return (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2.5 4h7M6.5 8h7M2.5 12h7" />
+        </svg>
+      );
     case "branch":
       return (
         <svg viewBox="0 0 16 16" aria-hidden="true">

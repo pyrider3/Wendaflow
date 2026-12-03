@@ -305,6 +305,7 @@ export async function probeModelConnection(
 
     const callEndpoints = listSucceeded ? [resolvedEndpoint] : initialCandidates;
     let verified = false;
+    let settled = false;
     let callAuthFailure = '';
     for (const fmt of callFormats) {
       for (const base of callEndpoints) {
@@ -325,12 +326,13 @@ export async function probeModelConnection(
           modelError = errorMessageFromBody(res.text, res.status);
           // Only try switching between Responses and Chat Completions when the route itself is unsupported (404/405/501)
           // or when /models was unavailable.
-          if (listSucceeded && ![404, 405, 501].includes(res.status)) break;
+          // A real answer about the model (e.g. "model does not exist") settles it: keep that message.
+          if (listSucceeded && ![404, 405, 501].includes(res.status)) { settled = true; break; }
         } catch (error) {
           modelError = error?.name === 'TimeoutError' ? '连接超时' : error.message || String(error);
         }
       }
-      if (verified) break;
+      if (verified || settled) break;
     }
     if (!verified) {
       if (!listSucceeded) throw new Error(callAuthFailure || authFailure || modelError || lastError);

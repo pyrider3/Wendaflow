@@ -4,6 +4,7 @@ import React from "react";
 // a text glyph that renders differently per platform.
 const paths = {
   canvases: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  thread: "M4 6.5h11M9 12h11M4 17.5h11",
   library: "M4 5h16v14H4zM8.5 10.2h.01M20 16l-4.5-4.5L8 19",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2 1-1.2 1.8M12 17h.01",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6",

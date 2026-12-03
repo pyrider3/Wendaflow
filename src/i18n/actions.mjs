@@ -702,4 +702,24 @@ Empty group|空分組|空のグループ|빈 그룹|Grupo vacío|Groupe vide|Lee
 Open group details|開啟分組詳情|グループ詳細を開く|그룹 세부정보 열기|Abrir detalles del grupo|Ouvrir les détails du groupe|Gruppendetails öffnen|Abrir detalhes do grupo|Открыть свойства группы|فتح تفاصيل المجموعة
 Copy card|複製卡片|カードをコピー|카드 복사|Copiar tarjeta|Copier la carte|Karte kopieren|Copiar cartão|Копировать карточку|نسخ البطاقة
 Add and select a model in Settings → Model connections first|請先在「設定 → 模型連線」中新增並選擇一個模型|先に「設定 → モデル接続」でモデルを追加して選択してください|먼저 ‘설정 → 모델 연결’에서 모델을 추가하고 선택하세요|Primero añade y selecciona un modelo en Ajustes → Conexiones de modelos|Ajoutez et sélectionnez d’abord un modèle dans Paramètres → Connexions de modèles|Bitte zuerst unter Einstellungen → Modellverbindungen ein Modell hinzufügen und auswählen|Primeiro adicione e selecione um modelo em Configurações → Conexões de modelos|Сначала добавьте и выберите модель в «Настройки → Подключения моделей»|أضف نموذجاً واختره أولاً من الإعدادات ← اتصالات النماذج
+Untitled card|未命名卡片|無題のカード|제목 없는 카드|Tarjeta sin título|Carte sans titre|Unbenannte Karte|Cartão sem título|Карточка без названия|بطاقة بلا عنوان
+Branches at this point|此處的分岔|ここでの分岐|이 지점의 분기|Ramas en este punto|Branches à cet endroit|Verzweigungen an dieser Stelle|Ramificações neste ponto|Ветки в этой точке|الفروع عند هذه النقطة
+Branch {0}/{1}|分岔 {0}/{1}|分岐 {0}/{1}|분기 {0}/{1}|Rama {0}/{1}|Branche {0}/{1}|Zweig {0}/{1}|Ramo {0}/{1}|Ветка {0}/{1}|الفرع {0}/{1}
+Merges|匯合了|合流元|합류|Fusiona|Fusionne|Führt zusammen|Une|Сливает|يدمج
+Switch to this line|切換到這條線|このラインに切り替え|이 흐름으로 전환|Cambiar a esta línea|Passer à cette ligne|Zu dieser Linie wechseln|Mudar para esta linha|Перейти к этой линии|الانتقال إلى هذا المسار
+Start|起點|起点|시작점|Inicio|Départ|Start|Início|Начало|البداية
+Generating…|正在生成…|生成中…|생성 중…|Generando…|Génération…|Wird erzeugt…|Gerando…|Генерация…|جارٍ الإنشاء…
+Show on canvas|在畫布上查看|キャンバスで表示|캔버스에서 보기|Ver en el lienzo|Voir sur le canevas|Auf der Leinwand zeigen|Ver na tela|Показать на холсте|عرض على اللوحة
+Copy|複製|コピー|복사|Copiar|Copier|Kopieren|Copiar|Копировать|نسخ
+Thread view|線程視圖|スレッドビュー|스레드 보기|Vista de hilo|Vue fil|Thread-Ansicht|Visualização em fio|Режим ветки|عرض السلسلة
+Back to canvas|返回畫布|キャンバスに戻る|캔버스로 돌아가기|Volver al lienzo|Retour au canevas|Zurück zur Leinwand|Voltar à tela|Назад к холсту|العودة إلى اللوحة
+Thread|線程|スレッド|스레드|Hilo|Fil|Thread|Fio|Ветка|السلسلة
+{0} · {1} cards|{0} · {1} 張卡片|{0} · {1} 枚のカード|{0} · 카드 {1}장|{0} · {1} tarjetas|{0} · {1} cartes|{0} · {1} Karten|{0} · {1} cartões|{0} · карточек: {1}|{0} · {1} بطاقات
+Close thread view|關閉線程視圖|スレッドビューを閉じる|스레드 보기 닫기|Cerrar vista de hilo|Fermer la vue fil|Thread-Ansicht schließen|Fechar visualização em fio|Закрыть режим ветки|إغلاق عرض السلسلة
+Pick a card to read its line here as a conversation.|選一張卡片，就能在這裡按對話順序閱讀它所在的那條線。|カードを選ぶと、そのラインを会話の順にここで読めます。|카드를 고르면 그 흐름을 대화 순서대로 여기서 읽을 수 있습니다.|Elige una tarjeta para leer su línea aquí como una conversación.|Choisissez une carte pour lire sa ligne ici comme une conversation.|Wähle eine Karte, um ihre Linie hier als Gespräch zu lesen.|Escolha um cartão para ler a linha dele aqui como uma conversa.|Выберите карточку, чтобы прочитать её линию здесь как диалог.|اختر بطاقة لقراءة مسارها هنا كمحادثة.
+Ask a follow-up…|繼續追問…|続けて質問…|이어서 질문…|Haz una pregunta de seguimiento…|Poser une question de suivi…|Nachfrage stellen…|Faça uma pergunta de acompanhamento…|Задать уточняющий вопрос…|اطرح سؤال متابعة…
+There are no cards on the canvas yet.|畫布上還沒有卡片。|キャンバスにはまだカードがありません。|캔버스에 아직 카드가 없습니다.|Todavía no hay tarjetas en el lienzo.|Il n’y a pas encore de cartes sur le canevas.|Auf der Leinwand gibt es noch keine Karten.|Ainda não há cartões na tela.|На холсте пока нет карточек.|لا توجد بطاقات على اللوحة بعد.
+Copied.|已複製。|コピーしました。|복사했습니다.|Copiado.|Copié.|Kopiert.|Copiado.|Скопировано.|تم النسخ.
+Copy failed.|複製失敗。|コピーに失敗しました。|복사하지 못했습니다.|No se pudo copiar.|Échec de la copie.|Kopieren fehlgeschlagen.|Falha ao copiar.|Не удалось скопировать.|فشل النسخ.
+Read as thread|在線程中閱讀|スレッドで読む|스레드로 읽기|Leer como hilo|Lire comme un fil|Als Thread lesen|Ler como fio|Читать как ветку|القراءة كسلسلة
 `;

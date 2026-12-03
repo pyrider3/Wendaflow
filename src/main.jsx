@@ -39,6 +39,8 @@ import {ModelConnectionsPanel} from './components/ModelConnectionsPanel.jsx';
 import {DEFAULT_OLLAMA, DEFAULT_CLOUD, loadLocalProfiles, loadCloudProfiles, resolveInitialChatModel, resolveModelProfile} from './components/modelProfiles.mjs';
 import {AGENT_LABELS} from './agents/catalog.mjs';
 import {pinchViewport} from './canvas/pinch.mjs';
+import {ThreadView} from './components/ThreadView.jsx';
+import {threadIndex, threadPath, newestLeaf, resolveThreadLeaf, newestCardId} from './canvas/thread.mjs';
 import {QuickThoughtSwitch} from './quick-thought/QuickThoughtSwitch.jsx';
 import './styles.css';
 import './themes/presets.css';
@@ -84,7 +86,7 @@ const CANVAS_INDEX_KEY = 'branchspace-canvas-index';
 const CANVAS_DB_NAME = 'wonderful-canvas-store';
 const CANVAS_DB_VERSION = 1;
 const CANVAS_STORE = 'canvases';
-const OFFICIAL_NOTIFICATION_SERVER = 'https://api.qnjyxh.xyz';
+const OFFICIAL_NOTIFICATION_SERVER = 'https://wendaflow.qnjyxh.xyz';
 const APP_VERSION = '0.2.15';
 
 function isNewerVersion(candidate, current) {
@@ -631,9 +633,15 @@ function App() {
     inspectorPinnedRef.current = pinned;
     try { localStorage.setItem('wendaflow-inspector-pinned', pinned ? '1' : '0'); } catch {}
   }
-  function openInspector() { pinInspector(true); setInspectorClosing(false); setInspectorOpen(true); }
+  function openInspector() { pinInspector(true); setInspectorClosing(false); setInspectorOpen(true); setThreadLeafId(null); }
   function closeInspector() { pinInspector(false); setInspectorOpen(false); }
   const [inspectorClosing, setInspectorClosing] = useState(false);
+  // Thread view: the line from a root to `threadLeafId`, read as a conversation. Null when closed.
+  const [threadLeafId, setThreadLeafId] = useState(null);
+  const [threadFocusId, setThreadFocusId] = useState(null);
+  const threadLeafIdRef = useRef(null);
+  threadLeafIdRef.current = threadLeafId;
+  const threadTrailRef = useRef([]);
   const inspectorOpenRef = useRef(false);
   inspectorOpenRef.current = inspectorOpen;
   const [inspectorTab, setInspectorTab] = useState('actions');
@@ -836,6 +844,22 @@ function App() {
   const branchSource = graph.byId.get(branchingFrom) || null;
   const {quickBlankClick,quickSliceTrailRef,beginQuickSlice,updateQuickSlice,clearQuickSlicePreview}=useQuickSlice({canvasRef,worldRef,connectionsRef,nodes});
   const activePath = useMemo(() => graph.ancestors(selected?.id), [graph, selected?.id]);
+  const threadIdx = useMemo(() => threadLeafId ? threadIndex(nodes) : null, [Boolean(threadLeafId), nodes]);
+  // The thread follows the canvas: picking a card shows its line (or keeps the line it is already on).
+  useEffect(() => {
+    if (!threadIdx || !selected || selectedIds.size !== 1 || isGroupNode(selected)) return;
+    setThreadLeafId((current) => resolveThreadLeaf(threadIdx, current, selected.id) || current);
+    setThreadFocusId(selected.id);
+  }, [selected?.id]);
+  // A deleted card on the line: fall back to the nearest card of the line that is still there.
+  useEffect(() => {
+    if (!threadIdx) return;
+    if (threadIdx.byId.has(threadLeafId)) { threadTrailRef.current = threadPath(threadIdx, threadLeafId).map((node) => node.id); return; }
+    const survivor = [...threadTrailRef.current].reverse().find((id) => threadIdx.byId.has(id));
+    const next = survivor ? newestLeaf(threadIdx, survivor) : newestCardId(threadIdx);
+    setThreadLeafId(next);
+    if (!threadIdx.byId.has(threadFocusId)) setThreadFocusId(next);
+  }, [threadIdx, threadLeafId]);
   const branchPath = useMemo(() => branchSource ? graph.ancestors(branchSource.id) : [], [graph, branchSource]);
   const includedBranchPath = useMemo(() => branchPath.filter((node) => !excludedContextIds.has(node.id)), [branchPath, excludedContextIds]);
   const activeIds = useMemo(() => graph.ancestorIds(selectedIds), [graph, selectedIds]);
@@ -1438,6 +1462,7 @@ function App() {
         if(contextMenu){setContextMenu(null);return;}
         if(canvasMenuOpen){if(activeCanvasId&&!workspaceMetaRef.current.cards[activeCanvasId]?.trashedAt)setCanvasMenuOpen(false);else closeCanvasHome();return;}
         if(shortcutHelp){setShortcutHelp(false);return;}
+        if(threadLeafIdRef.current){closeThread();return;}
         relationDragRef.current=null;quickBlankClick.current=null;clearQuickSlicePreview();
         setRelationDrag(null);setMarquee(null);clearSelection();
       }
@@ -1454,6 +1479,7 @@ function App() {
       if(!isEditing && onCanvas && selected?.type==='group' && (event.key==='F2' || event.key==='Enter')){event.preventDefault();setEditingGroupId(selected.id);return;}
       if(!isEditing && event.key==='?'){event.preventDefault();setShortcutHelp(value=>!value);return;}
       if(!isEditing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()==='f' && onCanvas){event.preventDefault();fitView();return;}
+      if(!isEditing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()==='t' && !event.target.closest?.('.settings-panel,[role="dialog"]')){event.preventDefault();toggleThread();return;}
       if(!isEditing && !quickThought && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()==='i' && selected && selectedIds.size===1){event.preventDefault();if(inspectorOpenRef.current)closeInspector();else openInspector();return;}
       if(!isEditing && quickThought && onCanvas && selected?.type==='thought') {
         if(event.key==='F2'){event.preventDefault();editQuickIdea(selected);return;}
@@ -1559,7 +1585,7 @@ function App() {
       ? smartGroupTitle(targets, nodes, tr('分组', 'Group'))
       : nextGroupTitle(nodes, tr('分组', 'Group'));
     const group = createGroupNode({
-      id: `group-${Date.now()}`,
+      id: `group-${crypto.randomUUID()}`,
       title,
       autoFit: targets.length > 0,
       ...bounds,
@@ -2458,7 +2484,8 @@ function App() {
     // On a phone the navigation is a bar along the bottom, not a rail on the left.
     const compact = rect.width <= 700;
     const leftPadding = compact ? 20 : 86;
-    const rightPadding = compact ? 20 : selected && inspectorOpen && !quickThought ? 330 : 86;
+    const threadPanel = !compact && threadLeafIdRef.current ? document.querySelector('.app-shell .tv') : null;
+    const rightPadding = compact ? 20 : threadPanel ? threadPanel.offsetWidth + 40 : selected && inspectorOpen && !quickThought ? 330 : 86;
     const topPadding = compact ? 72 : 92;
     const bottomPadding = compact ? 96 : 70;
     const availableWidth = Math.max(240, rect.width - leftPadding - rightPadding);
@@ -3166,6 +3193,38 @@ function App() {
         }
       }
     } finally {releaseClose();}
+  }
+
+  function openThread(node = selected) {
+    const index = threadIndex(nodes);
+    const id = node && !isGroupNode(node) && index.byId.has(node.id) ? node.id : newestCardId(index);
+    if (!id) { notify(tr('画布上还没有卡片。', 'There are no cards on the canvas yet.')); return; }
+    if (inspectorOpenRef.current || inspectorPinnedRef.current) closeInspector();
+    setThreadLeafId(newestLeaf(index, id));
+    setThreadFocusId(id);
+  }
+  function closeThread() { setThreadLeafId(null); setThreadFocusId(null); }
+  function toggleThread(node) { if (threadLeafIdRef.current) closeThread(); else openThread(node); }
+  function pickThreadLine(leafId, focusId) { setThreadLeafId(leafId); setThreadFocusId(focusId); selectNode(focusId); }
+  function copyThreadText(value) {
+    navigator.clipboard?.writeText(value).then(() => notify(tr('已复制。', 'Copied.')), () => notify(tr('复制失败。', 'Copy failed.')));
+  }
+  function stopThreadCard(node) { if (node.type === 'action') void stopAgentJob(node); else stopGeneration(node.id); }
+  // Centres a card in the part of the canvas the thread panel leaves visible; on a phone the thread steps aside.
+  function locateOnCanvas(node) {
+    const phone = window.matchMedia?.('(max-width: 700px)').matches;
+    if (phone) closeThread();
+    const pathIds = new Set(ancestors(nodes, node.id).map((item) => item.id));
+    setCollapsedIds((current) => new Set([...current].filter((id) => !pathIds.has(id))));
+    selectNode(node.id);
+    if (!canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const panel = !phone ? document.querySelector('.app-shell .tv')?.getBoundingClientRect() : null;
+    const visibleWidth = panel ? Math.max(240, panel.left - rect.left) : rect.width;
+    const size = nodeSizes.get(node.id) || { width: 224, height: 110 };
+    const zoom = Math.max(.72, Math.min(1.15, targetViewportRef.current.zoom));
+    targetViewportRef.current = { x: visibleWidth / 2 - (node.x + size.width / 2) * zoom, y: rect.height / 2 - (node.y + size.height / 2) * zoom, zoom };
+    if (!zoomFrameRef.current) zoomFrameRef.current = requestAnimationFrame(animateViewport);
   }
 
   function focusSearchResult(node) {
@@ -4456,7 +4515,7 @@ function App() {
 
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${threadLeafId ? 'thread-open' : ''}`}>
       {shortcutHelp && <Suspense fallback={null}><ShortcutHelp quick={quickThought} say={say} hints={editorHints} onToggleHints={()=>setEditorHints(value=>!value)} onClose={()=>setShortcutHelp(false)} /></Suspense>}
       {feedback && <div className="interaction-feedback" role="status">{feedback.message}</div>}
       {agentBridge.editing && <div className="agent-live-badge" role="status">{tr('Agent 正在编辑','Agent editing')}</div>}
@@ -4469,7 +4528,7 @@ function App() {
         <div className="canvas-tabs" aria-label={tr('画布标签栏','Canvas tabs')} onWheel={(event) => { const delta = event.deltaY || event.deltaX; if (!delta) return; event.preventDefault(); event.stopPropagation(); event.currentTarget.scrollLeft += delta; }}>{headerCanvases.map((canvas) => <button key={canvas.id} data-canvas-tab-id={canvas.id} draggable onDragStart={event=>event.dataTransfer.setData('application/x-wendaflow-tab',canvas.id)} onDragOver={event=>{if([...event.dataTransfer.types].includes('application/x-wendaflow-tab'))event.preventDefault();}} onDrop={event=>{const source=event.dataTransfer.getData('application/x-wendaflow-tab');if(source){event.preventDefault();changeWorkspace(meta=>reorderLibraryTabs(meta,source,canvas.id));}}} className={canvas.id === activeCanvasId ? 'active' : ''} onClick={() => switchCanvas(canvas.id)} onDoubleClick={(event) => { event.stopPropagation(); setEditingCanvasId(canvas.id); }}>{editingCanvasId === canvas.id ? <input autoFocus value={canvas.name} onClick={(event) => event.stopPropagation()} onChange={(event) => renameCanvas(canvas.id, event.target.value)} onBlur={() => { if (!canvas.name.trim()) renameCanvas(canvas.id, tr('未命名画布','Untitled canvas')); setEditingCanvasId(null); }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /> : <span title={tr('双击重命名','Double-click to rename')}>{canvas.name}</span>}<i onClick={(event) => closeCanvas(canvas.id, event)}>×</i></button>)}<button className="new-tab" aria-label={tr('新建画布','New canvas')} title={tr('新建画布','New canvas')} onClick={createCanvas}>＋</button></div>
         <div className="window-drag-strip" style={!window.wonderfulWindow?{display:'none'}:undefined} aria-label={tr('拖动窗口','Drag window')} title={tr('拖动窗口','Drag window')} onPointerDown={(event) => { if (event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); window.wonderfulWindow?.beginDrag?.(event.screenX, event.screenY); }} onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) window.wonderfulWindow?.moveDrag?.(event.screenX, event.screenY); }} onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); window.wonderfulWindow?.endDrag?.(); }} onPointerCancel={() => window.wonderfulWindow?.endDrag?.()} />
         <div className={`topbar-actions ${canvasMenuOpen?'workspace-at-home':''}`}>
-          {PUBLIC_WEB&&<PersonalCloud base={LOCAL_PROXY_URL} current={canvases.find(c=>c.id===activeCanvasId)} changeToken={nodes} getSnapshot={(commit=true)=>cloudSnapshot(activeCanvasId,commit)} canReceive={!quickEditor&&!editingNode&&!dragging&&!marquee&&!relationDrag} onOpen={openCloudCanvas} onAttach={attachCloudCanvas} onLogout={logoutCloud} onNew={createCanvas}/>}
+          {<PersonalCloud base={LOCAL_PROXY_URL} current={canvases.find(c=>c.id===activeCanvasId)} changeToken={nodes} getSnapshot={(commit=true)=>cloudSnapshot(activeCanvasId,commit)} canReceive={!quickEditor&&!editingNode&&!dragging&&!marquee&&!relationDrag} onOpen={openCloudCanvas} onAttach={attachCloudCanvas} onLogout={logoutCloud} onNew={createCanvas}/>}
           {!PUBLIC_WEB && <TaskOverview nodes={nodes} tr={tr} runnerLabels={AGENT_LABELS} onFocus={focusSearchResult} onRespond={respondAgentApproval} />}
           <div className="notification-anchor">
             <button className={`quiet-button notification-button ${notificationsOpen ? 'active' : ''}`} aria-label={tr('通知','Notifications')} onClick={() => setNotificationsOpen((value) => !value)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{unreadNotificationCount > 0 && <b>{Math.min(99, unreadNotificationCount)}</b>}</button>
@@ -4513,6 +4572,7 @@ function App() {
         <button className={`rail-button ${canvasMenuOpen ? 'active' : ''}`} aria-label={text('allCanvases')} title={`${text('allCanvases')} (Ctrl P)`} onClick={()=>void showCanvasHome('all')}><AppIcon name="canvases" /></button>
         <button className={`rail-button search-rail ${searchOpen ? 'active' : ''}`} aria-label={text('search')} title={`${text('search')} (Ctrl K)`} onClick={() => { toggleFloatingPanel('search', searchOpen, setSearchOpen); setCanvasMenuOpen(false); setLibraryOpen(false); }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg></button>
         <button className={`rail-button ${libraryOpen ? 'active' : ''}`} aria-label={text('library')} title={text('library')} onClick={() => { toggleFloatingPanel('library', libraryOpen, setLibraryOpen); setSearchOpen(false); setCanvasMenuOpen(false); }}><AppIcon name="library" /></button>
+        <button className={`rail-button ${threadLeafId ? 'active' : ''}`} aria-label={tr('线程视图','Thread view')} title={`${tr('线程视图','Thread view')} (T)`} onClick={() => toggleThread()}><AppIcon name="thread" /></button>
         <button className="rail-button" aria-label={say('快捷键帮助','Keyboard shortcuts')} title={`${say('快捷键帮助','Keyboard shortcuts')} (?)`} onClick={()=>setShortcutHelp(true)}><AppIcon name="help" /></button>
         <div className="rail-spacer" />
         <button className="rail-button" aria-label={text('settings')} title={text('settings')} onPointerDown={(event) => { event.stopPropagation(); openSettings(); }} onClick={openSettings}><AppIcon name="settings" /></button>
@@ -4538,7 +4598,7 @@ function App() {
         onDragLeave={handleCanvasDragLeave}
         onDrop={handleCanvasDrop}
       >
-        {PUBLIC_WEB && <aside className="public-web-note">{say('本地画布保存在此浏览器 · 登录后可主动上传并同步 · AI 需自备密钥。','Local canvases stay in this browser · Sign in to upload and sync · Bring your own API key.')} <a href="/source.tar.gz">{say('源码','Source')}</a></aside>}
+        {PUBLIC_WEB && <aside className="public-web-note">{say('本地画布保存在此浏览器 · 登录后可主动上传并同步 · AI 需自备密钥。','Local canvases stay in this browser · Sign in to upload and sync · Bring your own API key.')} <a href="source.tar.gz">{say('源码','Source')}</a></aside>}
         {canvasHints && <div className="canvas-hint">{quickThought ? quickCopy.sliceHint + say(' · Shift+右键拖动引用',' · Shift+right-drag to reference') : copy.canvasHint}</div>}
         {(selectedIds.size > 1 || marquee) && (
           <div className="multi-selection-bar" onPointerDown={(event) => event.stopPropagation()}>
@@ -5182,6 +5242,13 @@ function App() {
                   shortcut: 'I',
                   onSelect: () => { selectNode(menuNode.id); openInspector(); },
                 },
+                {
+                  id: 'node-thread',
+                  icon: 'thread',
+                  label: tr('在线程中阅读', 'Read as thread'),
+                  shortcut: 'T',
+                  onSelect: () => { selectNode(menuNode.id); openThread(menuNode); },
+                },
               ],
               [
                 {
@@ -5256,6 +5323,7 @@ function App() {
       {editingRelation && <div className={`relation-editor-popover ${relationEditorClosing ? 'closing' : ''}`}><span>{tr('正在编辑','Editing ')}{editingRelation.type === 'merge' ? tr('合并','merge') : tr('引用','reference')}{tr('连线',' link')}</span><div>{[['reference',tr('引用','Reference')],['merge',tr('合并','Merge')]].map(([type,label]) => <button key={type} className={editingRelation.type === type ? 'active' : ''} onClick={() => { commitRelation(editingRelation.sourceId, editingRelation.targetId, type); setEditingRelation({ ...editingRelation, type }); }}>{label}</button>)}<button className="remove" onClick={() => { const relation = { ...editingRelation }; closeRelationEditor(() => { setRemovingRelation(relation); window.setTimeout(() => { setNodes((items) => items.map((node) => node.id === relation.sourceId ? { ...node, relations: (node.relations || []).filter((item) => item.targetId !== relation.targetId) } : node)); setRemovingRelation(null); }, 210); }); }}>{tr('删除','Delete')}</button></div><button className="relation-cancel" onClick={() => closeRelationEditor()}>{tr('完成','Done')}</button></div>}
       {mergeWorkbench && selectedIds.size > 1 && <section className="merge-workbench"><header><div><small>{tr("合并工作台","Merge workspace")}</small><strong>{tr(`${selectedIds.size} 个节点将作为显式上下文`,`${selectedIds.size} nodes will be explicit context`)}</strong></div><button onClick={() => setMergeWorkbench(false)}>×</button></header><div className="merge-goals">{['综合结论','并列比较','找出冲突','制定行动'].map((goal) => <button key={goal} className={mergeGoal === goal ? 'active' : ''} onClick={() => setMergeGoal(goal)}>{mergeGoalLabel(goal)}</button>)}</div><div className="merge-items">{[...selectedIds].map((id, index) => { const node = nodes.find((item) => item.id === id); return node && <span key={id}><i>{index + 1}</i>{node.title}</span>; })}</div><footer><small>{tr("第一个选中节点为起点；其余节点只会附加到这一次新分支的上下文，不会改写原节点关系。","The first node is the starting point. Other nodes add context to this branch only; existing links stay unchanged.")}</small><button onClick={() => { const ids = [...selectedIds]; const sourceId = selectedId && ids.includes(selectedId) ? selectedId : ids[0]; const source = nodes.find((node) => node.id === sourceId); const mergeRelations = ids.filter((id) => id !== sourceId).map((targetId, index) => ({ id: `merge-${Date.now()}-${index}`, targetId, type: 'merge' })); setPendingContextRelations(mergeRelations); setMergeWorkbench(false); setNodeType('conversation'); setDraft(tr(`请基于已合并的 ${ids.length} 个节点，${mergeGoal}。`,`Based on the ${ids.length} merged nodes: ${mergeGoalLabel(mergeGoal)}.`)); if (source) startBranch(source, { preservePendingContext: true }); }}>{tr("创建合并分支","Create merged branch")}</button></footer></section>}
 
+      {threadLeafId && threadIdx && <ThreadView index={threadIdx} leafId={threadLeafId} focusId={threadFocusId} composerFrom={branchingFrom && !composerClosing ? branchingFrom : null} canAsk={!quickThought} tr={tr} statusLabel={statusLabel} language={uiLanguage} onSelect={pickThreadLine} onBranch={(node) => startBranch(node)} onLocate={locateOnCanvas} onCopy={copyThreadText} onStop={stopThreadCard} onClose={closeThread} />}
       {inspectorOpen && selected && selectedIds.size === 1 ? (
         <Inspector ctx={{
           selected, nodes, activePath, activeCanvas, closing: inspectorClosing, uiLanguage,

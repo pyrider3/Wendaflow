@@ -26,6 +26,7 @@ export function ShortcutHelp({quick,say,hints,onToggleHints,onClose}) {
    [say('空格 + 拖动 / 中键','Space + drag / Middle button'),say('平移画布','Pan canvas')],
    ['Ctrl / ⌘ + S',say('保存本地 WDF','Save local WDF')],
    ['I',say('打开 / 关闭卡片详情','Toggle card details')],
+   ['T',say('打开 / 关闭线程视图','Toggle thread view')],
    ['Ctrl / ⌘ + Z',say('撤销','Undo')],['Ctrl / ⌘ + Shift + Z',say('重做','Redo')],
   ]],
   [say('选择与移动','Selecting and moving'),[

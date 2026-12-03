@@ -1,4 +1,5 @@
 import {cloudApi} from './cloud/http.mjs';
+import {cloudRelay} from './cloud/relay.mjs';
 import {validatePublicEndpoint,publicRequestAllowed} from './deployment/public-policy.mjs';
 import { matchesRule, suggestRule, sameRule } from './src/agents/allow-rules.mjs';
 import { expandMentions, listWorkspaceFiles } from './src/agents/mentions.mjs';
@@ -1169,8 +1170,12 @@ function publicJob(job) {
 }
 
 const personalCloud=process.env.WENDAFLOW_CLOUD_DIR?cloudApi({root:process.env.WENDAFLOW_CLOUD_DIR,origin:process.env.WENDAFLOW_PUBLIC_ORIGIN,secure:process.env.WENDAFLOW_CLOUD_INSECURE!=='1'}):null;
+// The desktop app syncs through the hosted personal cloud (WENDAFLOW_CLOUD_REMOTE=off turns this off).
+const CLOUD_REMOTE=process.env.WENDAFLOW_CLOUD_REMOTE||'https://wendaflow.qnjyxh.xyz/api';
+const cloudRemote=!PUBLIC_WEB&&!personalCloud&&CLOUD_REMOTE!=='off'?cloudRelay({remote:CLOUD_REMOTE,sessionFile:path.join(DATA_ROOT,'cloud-session.json')}):null;
 const server = http.createServer(async (req, res) => {
   if(personalCloud && await personalCloud.handle(req,res))return;
+  if(cloudRemote && await cloudRemote.handle(req,res))return;
   if(PUBLIC_WEB){
     if(req.headers.origin && req.headers.origin !== process.env.WENDAFLOW_PUBLIC_ORIGIN){reply(res,403,{error:'Origin not allowed'});return;}
     if(!publicRequestAllowed(req.method,req.url)){reply(res,403,{error:'此功能仅限本机版本；公开版不提供服务器文件或命令执行。'});return;}

@@ -1,0 +1,26 @@
+[Unit]
+Description=Wendaflow notifications and update check
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=wendaflow
+Group=wendaflow
+WorkingDirectory=/opt/wendaflow/current/notify
+ExecStart=/usr/local/lib/wendaflow-node/bin/node /opt/wendaflow/current/notify/server.mjs
+Environment=PORT=8790
+Environment=NOTIFICATION_DATA_FILE=/var/lib/wendaflow/notify/notifications.json
+EnvironmentFile=/etc/wendaflow-notify.env
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/wendaflow/notify
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+MemoryMax=256M
+TasksMax=32
+[Install]
+WantedBy=multi-user.target

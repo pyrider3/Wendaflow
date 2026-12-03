@@ -160,3 +160,18 @@ test('probeModelConnection probes Ollama /api/tags and falls back to local /v1/m
   assert.equal(lmStudio.ok, true);
   assert.deepEqual(lmStudio.models, ['local-qwen3']);
 });
+
+test('a model error from the chosen API is kept instead of a later 404 from the other API', async () => {
+  const calls = [];
+  const reply = (status, body) => ({ ok: status < 300, status, text: async () => JSON.stringify(body) });
+  const fetchImpl = async (url, init) => {
+    calls.push(`${init.method} ${url}`);
+    if (url.endsWith('/models')) return reply(200, { data: [{ id: 'deepseek-chat' }] });
+    if (url.endsWith('/chat/completions')) return reply(400, { error: { message: 'Model Not Exist' } });
+    return reply(404, { error: { message: 'Not Found' } });
+  };
+  const result = await probeModelConnection({ endpoint: 'https://api.deepseek.com/v1', format: 'openai-compatible', apiKey: 'k', model: 'deepseek-typo' }, { fetchImpl });
+  assert.equal(result.modelVerified, false);
+  assert.equal(result.modelError, 'Model Not Exist');
+  assert.ok(!calls.some((call) => call.endsWith('/responses')));
+});

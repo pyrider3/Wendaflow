@@ -1,0 +1,28 @@
+[Unit]
+Description=Wendaflow public model gateway and personal cloud
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=wendaflow
+Group=wendaflow
+WorkingDirectory=/var/lib/wendaflow
+ExecStart=/usr/local/lib/wendaflow-node/bin/node /opt/wendaflow/current/server.mjs
+Environment=WENDAFLOW_PUBLIC=1
+Environment=WENDAFLOW_PUBLIC_ORIGIN=https://wendaflow.qnjyxh.xyz
+Environment=WONDERFUL_PORT=4318
+Environment=WONDERFUL_DATA_DIR=/var/lib/wendaflow
+Environment=WENDAFLOW_CLOUD_DIR=/var/lib/wendaflow/cloud
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/wendaflow
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+MemoryMax=512M
+TasksMax=32
+[Install]
+WantedBy=multi-user.target

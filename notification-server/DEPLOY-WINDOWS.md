@@ -9,7 +9,7 @@
 - 一台 Windows Server 或持续开机的 Windows 服务器
 - 已安装 Node.js 20 LTS 或更高版本
 - 已安装并运行 Caddy 与 Cloudflare Tunnel（你现有官网的部署方式可复用）
-- 一个独立子域名，推荐 `api.qnjyxh.xyz`
+- 一个独立子域名，推荐 `wendaflow.qnjyxh.xyz`
 
 ## 2. 上传并安装
 
@@ -48,7 +48,7 @@ Invoke-WebRequest http://127.0.0.1:8788/health | Select-Object -Expand Content
 在现有 `Caddyfile` 增加：
 
 ```caddy
-api.qnjyxh.xyz {
+wendaflow.qnjyxh.xyz {
   reverse_proxy 127.0.0.1:8788
 }
 ```
@@ -56,11 +56,11 @@ api.qnjyxh.xyz {
 重载 Caddy。Cloudflare Tunnel 中新增 Public Hostname：
 
 ```text
-Hostname: api.qnjyxh.xyz
+Hostname: wendaflow.qnjyxh.xyz
 Service: http://localhost:8788
 ```
 
-在浏览器打开 `https://api.qnjyxh.xyz/health`；正常会显示 JSON 状态。
+在浏览器打开 `https://wendaflow.qnjyxh.xyz/health`；正常会显示 JSON 状态。
 
 ## 4. 让服务常驻
 
@@ -88,7 +88,7 @@ nssm start WendaflowNotifications
 在 Wendaflow：**设置 → 通知 → 通知服务地址**，填写：
 
 ```text
-https://api.qnjyxh.xyz
+https://wendaflow.qnjyxh.xyz
 ```
 
 复制页面显示的“本机设备 ID”。然后在服务器执行：
@@ -101,7 +101,7 @@ $body = @{
   body = "Wendaflow 已成功连接通知服务。"
   kind = "info"
 } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri "https://api.qnjyxh.xyz/v1/notifications" -Headers $headers -ContentType "application/json" -Body $body
+Invoke-RestMethod -Method Post -Uri "https://wendaflow.qnjyxh.xyz/v1/notifications" -Headers $headers -ContentType "application/json" -Body $body
 ```
 
 打开的 Wendaflow 右上角会出现未读角标；点击铃铛即可查看。

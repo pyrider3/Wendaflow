@@ -1,11 +1,11 @@
 # Wendaflow scalable service
 
-This deployment replaces the desktop JSON store with PostgreSQL while keeping the same `api.qnjyxh.xyz` client API.
+This deployment replaces the desktop JSON store with PostgreSQL while keeping the same `wendaflow.qnjyxh.xyz` client API.
 
 1. Install Docker Desktop with WSL2 on the Windows server.
 2. Copy `.env.example` to `.env` and replace every password with a long random value.
 3. From this directory run `docker compose up -d --build`.
-4. Point the existing Cloudflare Tunnel hostname `api.qnjyxh.xyz` to `http://127.0.0.1:8788`.
+4. Point the existing Cloudflare Tunnel hostname `wendaflow.qnjyxh.xyz` to `http://127.0.0.1:8788`.
 5. Check `http://127.0.0.1:8788/health` locally.
 
 ## Move existing desktop-manager data

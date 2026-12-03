@@ -11,7 +11,7 @@ const configPath = path.join(userRoot, 'manager-settings.json');
 const dataPath = path.join(userRoot, 'data', 'notifications.json');
 let serverProcess = null;
 
-const OFFICIAL_URL = 'https://api.qnjyxh.xyz';
+const OFFICIAL_URL = 'https://wendaflow.qnjyxh.xyz';
 const defaults = { port: 8788, publicUrl: OFFICIAL_URL, adminToken: '', startedAt: '' };
 async function getSettings() {
   try { return { ...defaults, ...JSON.parse(await readFile(configPath, 'utf8')) }; }
