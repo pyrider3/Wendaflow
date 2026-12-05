@@ -1,65 +1,1163 @@
 /* Phone layout. Loaded after the desktop styles, so every rule here is written to win over them. */
 
-/* Desktop keeps the tools inline; the "more" button only exists on a phone. */
+/* Lock canvas touch gestures everywhere so mobile browsers never hijack pans with scroll/pull-to-refresh. */
+html, body, #root, :root .app-shell {
+  overscroll-behavior: none;
+}
+:root .app-shell .canvas,
+:root .app-shell .canvas .world,
+:root .app-shell .canvas .connections,
+:root .app-shell .canvas .node,
+:root .app-shell .canvas .group-frame {
+  touch-action: none;
+}
+:root .app-shell .canvas :is(button, a, input, textarea, select) {
+  touch-action: manipulation;
+}
+
+/* Desktop keeps the tools inline; mobile-only affordances stay hidden until <= 700px. */
 :root .app-shell .topbar-tools { display: contents; }
-:root .app-shell .topbar .more-button { display: none; }
+:root .app-shell .topbar .more-button,
+:root .app-shell .topbar .mobile-canvas-trigger,
+:root .app-shell .topbar .save-icon-mobile,
+:root .app-shell .topbar-tools .tool-label,
+:root .app-shell .topbar-tools .mobile-quick-row,
+:root .app-shell .mobile-more-menu,
+:root .app-shell .mobile-dock,
+:root .app-shell .mobile-composer-bar,
+:root .app-shell .mobile-composer-plus,
+:root .app-shell .ix-grab,
+:root .app-shell .rail .rail-label,
+:root .app-shell .search-close-mobile { display: none; }
+
+@keyframes mobile-menu-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes mobile-dock-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
 
 @media (max-width: 700px) {
-  :root .app-shell .topbar { left: 10px; right: 10px; top: calc(8px + env(safe-area-inset-top)); gap: 8px; }
-  :root .app-shell .topbar .project-block { display: none; }
-  :root .app-shell .topbar .canvas-tabs { flex: 1 1 0; min-width: 0; max-width: none; }
-  :root .app-shell .topbar-actions { gap: 6px; }
-  :root .app-shell .quick-thought-toggle > span:not(.quick-switch-track) { display: none; }
-
-  /* The seven secondary buttons live in a panel under the "more" button. */
-  :root .app-shell .topbar .more-button { display: inline-flex; }
-  :root .app-shell .topbar-tools { display: none; }
-  :root .app-shell .topbar-tools.open {
-    display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px;
-    position: absolute; top: 52px; right: 0; max-width: calc(100vw - 20px); z-index: 70; pointer-events: auto;
-    border: 1px solid var(--sx-line); border-radius: 18px; background: var(--sx-bg); box-shadow: var(--sx-shadow);
-    animation: sx-rise 0.25s var(--ease-out) both;
+  html, body {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overflow: clip;
+    overscroll-behavior: none;
+  }
+  :root .app-shell {
+    position: fixed;
+    top: var(--vv-top, 0px);
+    left: var(--vv-left, 0px);
+    width: var(--vvw, 100vw);
+    height: var(--vvh, 100dvh);
+    overflow: hidden;
+    overflow: clip;
   }
 
-  /* The side rail becomes a bottom bar, the way phone apps do it. */
+  /* Keep canvas panning locked at 60/120fps on mobile GPUs: avoid per-frame backdrop-filter re-blurs
+     and prevent nested card text scrollers or iOS callouts from interrupting finger swipes. */
+  :root .app-shell .canvas,
+  :root .app-shell .canvas .node,
+  :root .app-shell .canvas .node *,
+  :root .app-shell .canvas .group-frame,
+  :root .app-shell .canvas .node .markdown-content {
+    touch-action: none;
+    -webkit-touch-callout: none;
+  }
+  :root .app-shell .canvas :is(button, a, input, textarea, select) {
+    touch-action: manipulation;
+  }
+  :root .app-shell .canvas .node .markdown-content {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  :root .app-shell .canvas .world,
+  :root .app-shell .canvas .connections {
+    will-change: transform;
+  }
+  :root .app-shell .canvas .node {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  /* Hide desktop floating card edge handles on phones — bottom capsule already handles Branch/Details/More cleanly. */
+  :root .app-shell .canvas .node .fork-button,
+  :root .app-shell .canvas .node .relation-handle,
+  :root .app-shell .canvas .node .resize-handle {
+    display: none !important;
+  }
+
+  /* ---------- Apple-minimal top bar: ONLY 2 quiet floating capsules ---------- */
+  :root .app-shell .topbar {
+    left: 12px;
+    right: 12px;
+    top: calc(10px + env(safe-area-inset-top));
+    gap: 8px;
+    align-items: center;
+    pointer-events: none;
+  }
+  :root .app-shell .topbar .brand-mark,
+  :root .app-shell .topbar .project-block,
+  :root .app-shell .topbar .canvas-tabs,
+  :root .app-shell .topbar .cloud-account-button,
+  :root .app-shell .topbar .save-button,
+  :root .app-shell .topbar .notification-button,
+  :root .app-shell .topbar .topbar-tools,
+  :root .app-shell .public-web-note,
   :root .app-shell .rail {
-    left: 0; right: 0; top: auto; bottom: 0; width: auto; flex-direction: row; justify-content: space-around; align-items: center; gap: 0;
-    height: calc(58px + env(safe-area-inset-bottom)); padding: 0 8px env(safe-area-inset-bottom);
-    border-top: 1px solid var(--sx-line); background: var(--sx-bg); pointer-events: auto; z-index: 25;
+    display: none !important;
   }
-  :root .app-shell .rail .rail-spacer { display: none; }
-  :root .app-shell .rail .rail-button::after { display: none; }
 
-  :root .app-shell .composer { left: 50%; width: calc(100% - 20px); bottom: calc(68px + env(safe-area-inset-bottom)); }
-  :root .app-shell .composer-bottom { row-gap: 8px; }
-  :root .app-shell .undo-toast { top: calc(60px + env(safe-area-inset-top)); bottom: auto; }
-  :root .app-shell .multi-selection-bar { left: 10px; top: calc(60px + env(safe-area-inset-top)); }
-  :root .app-shell .canvas-hint + .multi-selection-bar { top: calc(98px + env(safe-area-inset-top)); }
-  :root .app-shell .minimap { right: 10px; top: calc(60px + env(safe-area-inset-top)); bottom: auto; }
-  :root .app-shell .ix { bottom: calc(66px + env(safe-area-inset-bottom)); height: min(62%, 520px); }
-
-  /* Panels that hung off the rail now use the full width. */
-  :root .app-shell .search-panel, :root .app-shell .library-panel, :root .app-shell .canvas-picker {
-    left: 10px; right: 10px; width: auto; max-width: none; top: calc(60px + env(safe-area-inset-top)); max-height: calc(100dvh - 150px);
+  :root .app-shell .topbar .mobile-canvas-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: calc(100vw - 84px);
+    height: 38px;
+    padding: 0 12px 0 14px;
+    border: 0.5px solid color-mix(in srgb, var(--sx-line-strong) 62%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sx-raised) 95%, transparent);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+    color: var(--sx-text);
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    cursor: pointer;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    pointer-events: auto;
+    transition: transform 0.16s var(--ease-out), background-color 0.16s var(--ease-out);
   }
-  :root .app-shell .notification-center { position: fixed; left: 10px; right: 10px; top: calc(60px + env(safe-area-inset-top)); width: auto; }
-  :root .app-shell .public-web-note { left: 10px; max-width: calc(100% - 20px); top: calc(60px + env(safe-area-inset-top)); }
+  :root .app-shell .topbar .mobile-canvas-trigger:active {
+    transform: scale(0.97);
+  }
+  :root .app-shell .topbar .mobile-canvas-trigger .mobile-unsaved-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--sx-accent);
+    flex: none;
+  }
+  :root .app-shell .topbar .mobile-canvas-trigger span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :root .app-shell .topbar .mobile-canvas-trigger svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--sx-muted);
+    opacity: 0.7;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  :root .app-shell .topbar .mobile-canvas-trigger.active {
+    border-color: color-mix(in srgb, var(--sx-accent) 55%, transparent);
+    background: var(--sx-accent-soft);
+    color: var(--sx-accent);
+  }
+  :root .app-shell .topbar .mobile-canvas-trigger.active svg {
+    color: var(--sx-accent);
+    opacity: 1;
+  }
+
+  /* Quick-thought toggle only appears in the header while active so you can see & turn it off in 1 tap. */
+  :root .app-shell .topbar > .quick-thought-toggle[aria-checked="false"] { display: none; }
+  :root .app-shell .topbar > .quick-thought-toggle[aria-checked="true"] {
+    flex: none;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 6px;
+    gap: 0;
+    border-radius: 999px;
+    pointer-events: auto;
+  }
+  :root .app-shell .topbar > .quick-thought-toggle > span:not(.quick-switch-track) { display: none; }
+
+  :root .app-shell .topbar-actions {
+    margin-left: auto;
+    gap: 0;
+    flex-shrink: 0;
+    pointer-events: none;
+  }
+  :root .app-shell .topbar .more-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    padding: 0;
+    border: 0.5px solid color-mix(in srgb, var(--sx-line-strong) 62%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sx-raised) 95%, transparent);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+    color: var(--sx-text);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    pointer-events: auto;
+    transition: transform 0.16s var(--ease-out), background-color 0.16s var(--ease-out);
+  }
+  :root .app-shell .topbar .more-button:active {
+    transform: scale(0.94);
+  }
+  :root .app-shell .topbar .more-button.active {
+    border-color: color-mix(in srgb, var(--sx-accent) 55%, transparent);
+    background: var(--sx-accent-soft);
+    color: var(--sx-accent);
+  }
+  :root .app-shell .topbar .more-button .more-unread-dot {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--sx-accent);
+    box-shadow: 0 0 0 1.5px var(--sx-raised);
+  }
+  :root .app-shell .ellipsis-icon circle {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  /* ---------- Apple iOS-style floating "..." menu ---------- */
+  :root .app-shell .mobile-more-menu {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    top: calc(56px + env(safe-area-inset-top));
+    right: 12px;
+    width: min(272px, calc(100% - 24px));
+    max-height: calc(var(--vvh, 100dvh) - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 92;
+    padding: 8px;
+    border: 0.5px solid color-mix(in srgb, var(--sx-line-strong) 72%, transparent);
+    border-radius: 20px;
+    background: var(--sx-raised);
+    color: var(--sx-text);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.2), 0 4px 14px rgba(0, 0, 0, 0.07);
+    pointer-events: auto;
+    transform-origin: top right;
+    animation: mobile-menu-in 0.2s var(--ease-out) both;
+    -webkit-overflow-scrolling: touch;
+  }
+  :root .app-shell .mobile-more-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    padding: 2px 2px 8px;
+  }
+  :root .app-shell .mobile-more-strip button {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 56px;
+    min-width: 0;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--sx-sunken) 88%, transparent);
+    color: var(--sx-text);
+    font: inherit;
+    cursor: pointer;
+    transition: transform 0.14s var(--ease-out), background-color 0.14s var(--ease-out);
+  }
+  :root .app-shell .mobile-more-strip button:active {
+    transform: scale(0.95);
+    background: var(--sx-line);
+  }
+  :root .app-shell .mobile-more-strip button.active {
+    background: var(--sx-accent-soft);
+    color: var(--sx-accent);
+  }
+  :root .app-shell .mobile-more-strip button.unsaved::after {
+    content: "";
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--sx-accent);
+  }
+  :root .app-shell .mobile-more-strip button svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  :root .app-shell .mobile-more-strip button span {
+    font-size: 11px;
+    font-weight: 550;
+    line-height: 1.1;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Inline expandable export list inside the "..." popover. */
+  :root .app-shell .mobile-more-export,
+  :root .app-shell .export-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    margin: 0 0 6px;
+    border-radius: 13px;
+    background: var(--sx-sunken);
+  }
+  :root .app-shell .mobile-more-export button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+    min-height: 40px;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--sx-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  :root .app-shell .mobile-more-export button:active {
+    background: var(--sx-raised);
+  }
+  :root .app-shell .mobile-more-export button strong {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  :root .app-shell .mobile-more-export button small {
+    font-size: 11px;
+    color: var(--sx-muted);
+    line-height: 1.25;
+  }
+
+  :root .app-shell .mobile-more-history {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+    padding: 6px 0;
+    border-top: 0.5px solid var(--sx-line);
+  }
+  :root .app-shell .mobile-more-history button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--sx-sunken) 70%, transparent);
+    color: var(--sx-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 540;
+    cursor: pointer;
+  }
+  :root .app-shell .mobile-more-history button:active:not(:disabled) {
+    background: var(--sx-line);
+  }
+  :root .app-shell .mobile-more-history button:disabled {
+    opacity: 0.34;
+    cursor: default;
+  }
+  :root .app-shell .mobile-more-history button svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  :root .app-shell .mobile-more-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 5px 0 2px;
+    border-top: 0.5px solid var(--sx-line);
+  }
+  :root .app-shell .mobile-more-group > button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 11px;
+    background: transparent;
+    color: var(--sx-text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 480;
+    text-align: left;
+    cursor: pointer;
+  }
+  :root .app-shell .mobile-more-group > button:active {
+    background: var(--sx-sunken);
+  }
+  :root .app-shell .mobile-more-group > button > svg:first-child {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    color: var(--sx-muted);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  :root .app-shell .mobile-more-group > button.checked > svg:first-child {
+    color: var(--sx-accent);
+  }
+  :root .app-shell .mobile-more-group > button > span {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :root .app-shell .mobile-more-group .menu-check {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    color: var(--sx-accent);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  :root .app-shell .mobile-more-group .menu-chevron {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--sx-muted);
+    opacity: 0.55;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  :root .app-shell .mobile-more-group .menu-count {
+    font-size: 12px;
+    font-style: normal;
+    color: var(--sx-muted);
+  }
+  :root .app-shell .mobile-more-group .menu-badge {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--sx-accent);
+    color: var(--sx-accent-ink);
+    font-size: 11px;
+    font-weight: 700;
+    font-style: normal;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  :root .app-shell .mobile-more-quick {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px;
+    min-height: 40px;
+    border-radius: 11px;
+  }
+  :root .app-shell .mobile-more-quick:active {
+    background: var(--sx-sunken);
+  }
+  :root .app-shell .mobile-more-quick .quick-row-icon {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    color: var(--sx-muted);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  :root .app-shell .mobile-more-quick .quick-thought-toggle {
+    display: flex;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--sx-text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 480;
+    gap: 10px;
+  }
+  :root .app-shell .mobile-more-quick .quick-thought-toggle:hover,
+  :root .app-shell .mobile-more-quick .quick-thought-toggle:active {
+    background: transparent;
+  }
+  :root .app-shell .mobile-more-quick .quick-thought-toggle > span:not(.quick-switch-track) {
+    display: inline;
+  }
+
+  /* ---------- Single morphing Apple floating bottom capsule ---------- */
+  :root .app-shell .open-inspector { display: none; }
+  :root .app-shell .mobile-dock {
+    position: absolute;
+    left: 50%;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 26;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 5px;
+    max-width: calc(100% - 20px);
+    border: 0.5px solid color-mix(in srgb, var(--sx-line-strong) 68%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sx-raised) 96%, transparent);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    animation: mobile-dock-in 0.22s var(--ease-out) both;
+  }
+  :root .app-shell .mobile-dock .dock-count,
+  :root .app-shell .mobile-dock .dock-hint {
+    padding: 0 10px 0 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--sx-text);
+    white-space: nowrap;
+  }
+  :root .app-shell .mobile-dock .dock-hint {
+    font-weight: 500;
+    color: var(--sx-muted);
+  }
+  :root .app-shell .mobile-dock .dock-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    height: 40px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--sx-text);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 560;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.14s var(--ease-out), transform 0.14s var(--ease-out);
+  }
+  :root .app-shell .mobile-dock .dock-btn:active {
+    background: var(--sx-sunken);
+    transform: scale(0.95);
+  }
+  :root .app-shell .mobile-dock .dock-btn svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  :root .app-shell .mobile-dock .dock-btn span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :root .app-shell .mobile-dock .dock-btn.dock-circle {
+    width: 40px;
+    padding: 0;
+    flex: none;
+  }
+  :root .app-shell .mobile-dock .dock-btn.dock-primary {
+    background: var(--sx-accent);
+    color: var(--sx-accent-ink);
+    font-weight: 620;
+    padding: 0 15px;
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--sx-accent) 34%, transparent);
+  }
+  :root .app-shell .mobile-dock .dock-btn.dock-primary:active {
+    background: var(--sx-accent);
+    filter: brightness(0.94);
+    transform: scale(0.94);
+  }
+  :root .app-shell .mobile-dock .dock-btn.dock-add {
+    width: 44px;
+    height: 40px;
+    padding: 0;
+    flex: none;
+  }
+  :root .app-shell .mobile-dock .dock-btn.dock-add svg {
+    width: 19px;
+    height: 19px;
+    stroke-width: 2.25;
+  }
+
+  /* ---------- ChatGPT-style ultra-compact single-pill mobile composer ---------- */
+  :root .app-shell .composer {
+    position: absolute;
+    left: 50%;
+    width: calc(100% - 20px);
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) 34px;
+    align-items: end;
+    column-gap: 8px;
+    row-gap: 6px;
+    padding: 7px 7px 7px 8px;
+    border: 0.5px solid color-mix(in srgb, var(--sx-line-strong) 72%, transparent);
+    border-radius: 26px;
+    background: color-mix(in srgb, var(--sx-raised) 97%, transparent);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    max-height: min(52dvh, calc(var(--vvh, 100dvh) - 86px));
+  }
+  :root .app-shell .composer::before { display: none; }
+  :root .app-shell .composer.branching {
+    border-color: color-mix(in srgb, var(--sx-line-strong) 72%, transparent);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
+  }
+  :root .app-shell .composer:focus-within {
+    border-color: color-mix(in srgb, var(--sx-accent) 45%, var(--sx-line-strong));
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.14), 0 0 0 2.5px color-mix(in srgb, var(--sx-accent) 12%, transparent);
+  }
+  :root .app-shell.kb-open .composer {
+    bottom: 8px;
+  }
+
+  /* Slim 1-line micro-bar (only rendered when branching, non-default mode, or dismissible root composer) */
+  :root .app-shell .composer .mobile-composer-bar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 22px;
+    padding: 0 2px 2px 4px;
+    border-bottom: 0.5px solid color-mix(in srgb, var(--sx-line) 70%, transparent);
+  }
+  :root .app-shell .composer .mobile-composer-context {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 540;
+    color: var(--sx-muted);
+  }
+  :root .app-shell .composer .mobile-composer-mode-chip {
+    flex: none;
+    height: 20px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sx-accent-soft);
+    color: var(--sx-accent);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  :root .app-shell .composer .mobile-composer-dismiss {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sx-sunken);
+    color: var(--sx-muted);
+    font-size: 15px;
+    line-height: 1;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+  }
+
+  /* ChatGPT-style circular "+" tools button on the left of the input pill */
+  :root .app-shell .composer .mobile-composer-plus {
+    grid-column: 1;
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sx-sunken);
+    color: var(--sx-text);
+    cursor: pointer;
+    transition: transform 0.18s var(--ease-out), background-color 0.14s ease, color 0.14s ease;
+  }
+  :root .app-shell .composer .mobile-composer-plus svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.1;
+    stroke-linecap: round;
+  }
+  :root .app-shell .composer .mobile-composer-plus.open {
+    background: var(--sx-accent-soft);
+    color: var(--sx-accent);
+    transform: rotate(45deg);
+  }
+
+  /* Collapsed by default: hide bulky mode/model rows; promote Send button straight into col 3! */
+  :root .app-shell .composer:not(.mobile-tools-open) .composer-context-row {
+    display: none;
+  }
+  :root .app-shell .composer:not(.mobile-tools-open) .composer-bottom {
+    display: contents;
+  }
+  :root .app-shell .composer:not(.mobile-tools-open) .composer-bottom > :not(.send-button) {
+    display: none;
+  }
+  :root .app-shell .composer .context-inspector,
+  :root .app-shell .composer .attachment-chips,
+  :root .app-shell .composer .pi-running-strip {
+    grid-column: 1 / -1;
+  }
+
+  /* Expanded tray when user taps "+" */
+  :root .app-shell .composer.mobile-tools-open {
+    border-radius: 22px;
+    padding: 10px 10px 8px;
+  }
+  :root .app-shell .composer.mobile-tools-open .composer-context-row {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 6px;
+    flex-wrap: nowrap;
+    align-items: center;
+    margin-bottom: 2px;
+  }
+  :root .app-shell .composer .composer-context { display: none; }
+  :root .app-shell .composer .composer-close { display: none; }
+  :root .app-shell .composer .segmented {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    border-radius: 999px;
+    padding: 2px;
+    background: var(--sx-sunken);
+  }
+  :root .app-shell .composer .segmented::before {
+    top: 2px;
+    left: 2px;
+    width: calc((100% - 4px) / 3);
+    height: calc(100% - 4px);
+    border-radius: 999px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+  }
+  :root .app-shell .composer .segmented[data-seg]::before {
+    width: calc((100% - 4px) / var(--seg-n));
+  }
+  :root .app-shell .composer .segmented button {
+    min-width: 0;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 540;
+  }
+  :root .app-shell .composer .segmented button.selected {
+    color: var(--sx-text);
+    font-weight: 650;
+  }
+  :root .app-shell .composer .context-toggle {
+    flex: none;
+    padding: 0 9px;
+    font-size: 11.5px;
+    height: 28px;
+    border-radius: 999px;
+    border: 0;
+    background: var(--sx-sunken);
+    white-space: nowrap;
+  }
+  :root .app-shell .composer textarea {
+    grid-column: 2;
+    box-sizing: border-box;
+    min-height: 34px;
+    height: 34px;
+    max-height: 112px;
+    margin: 0;
+    padding: 6px 2px;
+    font-size: 16px;
+    line-height: 22px;
+    resize: none;
+  }
+  :root .app-shell .composer textarea:placeholder-shown {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :root .app-shell .composer:not(.mobile-tools-open) .mobile-composer-plus,
+  :root .app-shell .composer:not(.mobile-tools-open) textarea,
+  :root .app-shell .composer:not(.mobile-tools-open) .send-button {
+    grid-row: 1;
+  }
+  :root .app-shell .composer:not(.mobile-tools-open):has(.mobile-composer-bar) .mobile-composer-bar {
+    grid-row: 1;
+  }
+  :root .app-shell .composer:not(.mobile-tools-open):has(.mobile-composer-bar) .mobile-composer-plus,
+  :root .app-shell .composer:not(.mobile-tools-open):has(.mobile-composer-bar) textarea,
+  :root .app-shell .composer:not(.mobile-tools-open):has(.mobile-composer-bar) .send-button {
+    grid-row: 2;
+  }
+  :root .app-shell .composer.mobile-tools-open textarea {
+    grid-column: 2 / -1;
+  }
+  :root .app-shell .composer .shortcut { display: none; }
+  :root .app-shell .composer.mobile-tools-open .composer-bottom {
+    grid-column: 1 / -1;
+    display: flex;
+    container-type: normal;
+    position: static;
+    flex-wrap: nowrap;
+    gap: 6px;
+    row-gap: 6px;
+    align-items: center;
+    padding-top: 2px;
+  }
+  :root .app-shell .composer .inline-agent-config,
+  :root .app-shell .composer .parallel-anchor {
+    position: static;
+    animation: none;
+    transform: none;
+  }
+  :root .app-shell .composer .composer-bottom .attach-button {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sx-sunken);
+    flex: none;
+    justify-content: center;
+  }
+  :root .app-shell .composer .composer-bottom .agent-chips {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  :root .app-shell .composer .composer-bottom .model-pill {
+    max-width: 100%;
+    height: 34px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sx-sunken);
+    font-size: 12.5px;
+    font-weight: 540;
+  }
+  :root .app-shell .composer .composer-bottom .parallel-toggle {
+    height: 34px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sx-sunken);
+    flex: none;
+    font-size: 12.5px;
+    font-weight: 540;
+  }
+  :root .app-shell .composer .send-button {
+    grid-column: 3;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 999px !important;
+    flex: none;
+    margin-left: auto;
+    font-size: 16px;
+  }
+  :root .app-shell .composer .send-button:disabled {
+    opacity: 0.34;
+    box-shadow: none;
+  }
+
+  /* Keep ModelMenu, Agent popovers, and ParallelModelPicker anchored full-width directly above .composer. */
+  :root .app-shell .composer .chip-pop,
+  :root .app-shell .composer .parallel-pop {
+    position: absolute;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    bottom: calc(100% + 10px);
+    top: auto;
+    max-height: min(56dvh, calc(var(--vvh, 100dvh) - 160px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 120;
+    transform-origin: bottom center;
+  }
+  :root .app-shell .suggest-menu {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-height: 200px;
+  }
+
+  /* ---------- Empty canvas: calm, airy Apple typography ---------- */
+  :root .app-shell .empty-welcome {
+    top: 38%;
+    width: 100%;
+    padding: 0 24px;
+    box-sizing: border-box;
+  }
+  :root .app-shell .empty-welcome strong {
+    font-size: 24px;
+    font-weight: 650;
+    letter-spacing: -0.025em;
+  }
+  :root .app-shell .empty-starters {
+    gap: 8px;
+    margin-top: 16px;
+  }
+  :root .app-shell .empty-starters button {
+    height: 36px;
+    padding: 0 15px;
+    border: 0.5px solid color-mix(in srgb, var(--sx-line-strong) 65%, transparent);
+    background: color-mix(in srgb, var(--sx-raised) 88%, transparent);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+
+  /* ---------- Full-height panels, inspector & canvas manager (VisualViewport-locked, zero jump) ---------- */
+  :root .app-shell .undo-toast { top: calc(58px + env(safe-area-inset-top)); bottom: auto; left: 12px; right: 12px; transform: none; max-width: none; }
+  /* MobileDock morphs into the thumb-friendly multi-select bar; hide the redundant top bar on phone. */
+  :root .app-shell .multi-selection-bar { display: none !important; }
+  :root .app-shell .canvas-hint { display: none; }
+  :root .app-shell .minimap { right: 12px; top: calc(58px + env(safe-area-inset-top)); bottom: auto; }
+
+  :root .app-shell .ix {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    height: min(72dvh, calc(var(--vvh, 100dvh) - 74px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    border-radius: 22px;
+  }
+  :root .app-shell .ix .ix-grab {
+    display: flex;
+    justify-content: center;
+    padding: 8px 0 2px;
+    touch-action: none;
+    cursor: grab;
+  }
+  :root .app-shell .ix .ix-grab i {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sx-muted) 42%, transparent);
+  }
+  :root .app-shell.kb-open .ix {
+    bottom: 8px;
+    height: calc(var(--vvh, 100dvh) - 66px);
+  }
+  :root .app-shell .ix-scroll {
+    scroll-padding-bottom: 84px;
+    -webkit-overflow-scrolling: touch;
+  }
+  :root .app-shell .ix-icon-btn { width: 38px; height: 38px; }
+
+  :root .app-shell .search-panel,
+  :root .app-shell .library-panel,
+  :root .app-shell .canvas-picker {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    top: calc(58px + env(safe-area-inset-top));
+    max-height: calc(var(--vvh, 100dvh) - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    border-radius: 20px;
+  }
+  :root .app-shell.kb-open .search-panel,
+  :root .app-shell.kb-open .library-panel,
+  :root .app-shell.kb-open .canvas-picker {
+    max-height: calc(var(--vvh, 100dvh) - 68px);
+  }
+  :root .app-shell .search-input > small,
+  :root .app-shell .search-panel > footer .search-kbd-hint { display: none; }
+  :root .app-shell .search-close-mobile {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sx-sunken);
+    color: var(--sx-muted);
+    font-size: 16px;
+    cursor: pointer;
+  }
+  :root .app-shell .library-upload {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  :root .app-shell .library-upload button {
+    white-space: nowrap;
+    flex: none;
+    height: 38px;
+  }
+
+  /* Canvas Home & Canvas Manager: full width & generous height. */
+  :root .app-shell .canvas-home-backdrop .canvas-home,
+  :root .app-shell .canvas-home-backdrop .canvas-manager,
+  :root .app-shell .canvas-home-backdrop .canvas-manager-detail {
+    left: 12px;
+    right: 12px;
+    top: calc(58px + env(safe-area-inset-top));
+    bottom: auto;
+    width: auto;
+    max-width: none;
+    max-height: calc(var(--vvh, 100dvh) - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 14px;
+    border-radius: 20px;
+  }
+  :root .app-shell .canvas-manager .workspace-filters {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 3px;
+    padding-bottom: 6px;
+  }
+  :root .app-shell .canvas-manager .workspace-filters::-webkit-scrollbar { display: none; }
+  :root .app-shell .canvas-manager .workspace-filters button {
+    flex: none;
+    white-space: nowrap;
+    padding: 5px 7px;
+    font-size: 11.5px;
+  }
+  :root .app-shell .canvas-manager .workspace-filters .manager-new-folder-btn {
+    padding: 5px 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  :root .app-shell .canvas-manager .workspace-filters .manager-new-folder-btn svg {
+    width: 13px;
+    height: 13px;
+  }
+  :root .app-shell .canvas-manager .workspace-filters select {
+    flex: none;
+    min-width: 68px;
+    max-width: 118px;
+    font-size: 12px;
+  }
+  :root .app-shell .canvas-manager .manager-filter-indicator { display: none; }
+  :root .app-shell .canvas-manager .workspace-filters button.active {
+    background: var(--workspace-active);
+    border-radius: 8px;
+  }
+
+  :root .app-shell .notification-center {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    top: calc(58px + env(safe-area-inset-top));
+    width: auto;
+    max-height: calc(var(--vvh, 100dvh) - 74px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    border-radius: 20px;
+  }
+  :root .app-shell .merge-workbench {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    border-radius: 20px;
+  }
+  :root .app-shell.kb-open .merge-workbench {
+    bottom: 8px;
+  }
+  :root .app-shell.mobile-select-mode .canvas {
+    cursor: crosshair;
+  }
+}
+
+@media (max-width: 375px) {
+  :root .app-shell .mobile-dock .dock-btn {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  :root .app-shell .mobile-dock .dock-btn.dock-primary {
+    padding: 0 13px;
+  }
 }
 
 /* Fingers need bigger targets than a mouse pointer does. */
 @media (pointer: coarse) {
-  :root .app-shell .topbar .quiet-button, :root .app-shell .topbar .new-tab, :root .app-shell .rail-button { min-width: 44px; height: 44px; }
-  :root .app-shell .topbar .history-button, :root .app-shell .topbar .icon-only, :root .app-shell .topbar .save-button.compact { width: 44px; }
-  :root .app-shell .canvas-tabs { height: 44px; }
-  :root .app-shell .canvas-tabs button { min-height: 38px; }
-  :root .app-shell .composer .segmented button, :root .app-shell .composer .attach-button, :root .app-shell .composer .model-picker > button { min-height: 40px; }
-  :root .app-shell .composer .send-button { width: 44px; height: 44px; }
-  :root .app-shell .sx-btn, :root .app-shell .sx-nav button { min-height: 44px; }
-  :root .app-shell .quick-thought-toggle { min-height: 44px; }
+  :root .app-shell .composer .segmented button,
+  :root .app-shell .composer .attach-button,
+  :root .app-shell .composer .model-picker > button { min-height: 36px; }
+  :root .app-shell .composer .send-button { width: 34px; height: 34px; }
+  :root .app-shell .sx-btn,
+  :root .app-shell .sx-nav button { min-height: 44px; }
   :root .app-shell .sx-switch { min-height: 32px; }
   /* iOS zooms the page when a field under 16px gets focus. */
-  :root .app-shell input, :root .app-shell textarea, :root .app-shell select { font-size: 16px; }
+  :root .app-shell input,
+  :root .app-shell textarea,
+  :root .app-shell select { font-size: 16px; }
   /* Small card controls get a generous invisible touch area. */
-  :root .app-shell .node .fork-button::after, :root .app-shell .node .relation-handle::after,
-  :root .app-shell .node .collapse-button::after, :root .app-shell .node .resize-handle::after { content: ""; position: absolute; inset: -12px; }
+  :root .app-shell .node .fork-button::after,
+  :root .app-shell .node .relation-handle::after,
+  :root .app-shell .node .collapse-button::after,
+  :root .app-shell .node .resize-handle::after { content: ""; position: absolute; inset: -12px; }
 }

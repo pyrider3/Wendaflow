@@ -54,14 +54,30 @@ export function SuggestTextarea({ value, onChange, onSubmit, onModSubmit, placeh
     onChange(next);
     setTrigger(null); setItems([]);
     const caret = trigger.from + insert.length;
-    window.requestAnimationFrame(() => { ref.current?.focus(); ref.current?.setSelectionRange(caret, caret); });
+    window.requestAnimationFrame(() => { ref.current?.focus({ preventScroll: true }); ref.current?.setSelectionRange(caret, caret); });
   };
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof window === "undefined") return;
+    if (window.innerWidth > 700) {
+      el.style.removeProperty("height");
+      return;
+    }
+    if (!value) {
+      el.style.height = "34px";
+      return;
+    }
+    el.style.height = "34px";
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 34), 112)}px`;
+  }, [value]);
 
   const open = !!trigger && items.length > 0;
   return (
     <>
       <textarea
         ref={ref}
+        rows={1}
         autoFocus={autoFocus}
         value={value}
         placeholder={placeholder}

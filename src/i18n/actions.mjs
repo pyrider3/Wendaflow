@@ -722,4 +722,23 @@ There are no cards on the canvas yet.|畫布上還沒有卡片。|キャンバ�
 Copied.|已複製。|コピーしました。|복사했습니다.|Copiado.|Copié.|Kopiert.|Copiado.|Скопировано.|تم النسخ.
 Copy failed.|複製失敗。|コピーに失敗しました。|복사하지 못했습니다.|No se pudo copiar.|Échec de la copie.|Kopieren fehlgeschlagen.|Falha ao copiar.|Не удалось скопировать.|فشل النسخ.
 Read as thread|在線程中閱讀|スレッドで読む|스레드로 읽기|Leer como hilo|Lire comme un fil|Als Thread lesen|Ler como fio|Читать как ветку|القراءة كسلسلة
+Export|匯出|書き出し|내보내기|Exportar|Exporter|Exportieren|Exportar|Экспорт|تصدير
+Fit all|全覽|全体表示|전체 보기|Ajustar todo|Tout afficher|Alles zeigen|Ver tudo|Вместить|عرض الكل
+Arrange|整理|整列|정렬|Organizar|Organiser|Ordnen|Organizar|Упорядочить|ترتيب
+Focus|聚焦|フォーカス|집중|Enfoque|Focus|Fokus|Foco|Фокус|تركيز
+Switch canvas|切換畫布|キャンバスを切り替え|캔버스 전환|Cambiar lienzo|Changer de canevas|Leinwand wechseln|Trocar tela|Переключить холст|تبديل اللوحة
+Details|詳情|詳細|상세|Detalles|Détails|Details|Detalhes|Детали|التفاصيل
+Zoom in|放大|拡大|확대|Acercar|Zoomer|Vergrößern|Ampliar|Увеличить|تكبير
+Zoom out|縮小|縮小|축소|Alejar|Dézoomer|Verkleinern|Reduzir|Уменьшить|تصغير
+New start|新起點|新規開始|새 시작|Nuevo inicio|Nouveau départ|Neuer Start|Novo início|Новый старт|بداية جديدة
+Cloud|雲端|クラウド|클라우드|Nube|Cloud|Cloud|Nuvem|Облако|السحابة
+Copy code|複製程式碼|コードをコピー|코드 복사|Copiar código|Copier le code|Code kopieren|Copiar código|Копировать код|نسخ الشيفرة
+Copied|已複製|コピー済み|복사됨|Copiado|Copié|Kopiert|Copiado|Скопировано|تم النسخ
+This card failed to render|此卡片渲染失敗|このカードを表示できませんでした|이 카드를 표시하지 못했습니다|Esta tarjeta no se pudo mostrar|Impossible d’afficher cette carte|Diese Karte konnte nicht gerendert werden|Não foi possível exibir este cartão|Не удалось отобразить карточку|تعذّر عرض هذه البطاقة
+This panel encountered an error|此面板發生錯誤|このパネルでエラーが発生しました|이 패널에서 오류가 발생했습니다|Este panel encontró un error|Ce panneau a rencontré une erreur|In diesem Bereich ist ein Fehler aufgetreten|Este painel encontrou um erro|В этой панели произошла ошибка|حدث خطأ في هذه اللوحة
+Something went wrong|介面出現了意外錯誤|予期しないエラーが発生しました|예기치 않은 오류가 발생했습니다|Ocurrió un error inesperado|Une erreur inattendue s’est produite|Ein unerwarteter Fehler ist aufgetreten|Ocorreu um erro inesperado|Произошла непредвиденная ошибка|حدث خطأ غير متوقع
+Your saved canvases are safe in this browser. Reload or try recovering below.|你已儲存的畫布安全地保留在瀏覽器中，可以重新載入或嘗試直接恢復。|保存済みのキャンバスはブラウザに安全に残っています。再読み込みするか回復を試してください。|저장된 캔버스는 브라우저에 안전하게 남아 있습니다. 새로고침하거나 복구를 시도하세요.|Tus lienzos guardados siguen a salvo en este navegador. Recarga o intenta recuperar abajo.|Vos canevas enregistrés restent en sécurité dans ce navigateur. Rechargez ou tentez de récupérer ci-dessous.|Deine gespeicherten Leinwände bleiben sicher im Browser. Lade neu oder stelle die Ansicht wieder her.|Suas telas salvas continuam seguras neste navegador. Recarregue ou tente recuperar abaixo.|Сохранённые холсты в безопасности в браузере. Перезагрузите страницу или попробуйте восстановить.|لوحاتك المحفوظة آمنة في هذا المتصفح. أعد التحميل أو جرّب الاستعادة أدناه.
+Reload|重新載入|再読み込み|새로고침|Recargar|Recharger|Neu laden|Recarregar|Перезагрузить|إعادة التحميل
+Try again|嘗試恢復|再試行|다시 시도|Reintentar|Réessayer|Erneut versuchen|Tentar novamente|Повторить|المحاولة مجدداً
+Copy error|複製錯誤|エラーをコピー|오류 복사|Copiar error|Copier l’erreur|Fehler kopieren|Copiar erro|Копировать ошибку|نسخ الخطأ
 `;

@@ -1200,7 +1200,7 @@ const server = http.createServer(async (req, res) => {
       for (const file of files) {
         try {
           const item = JSON.parse(await readFile(path.join(CANVAS_DIR, file), 'utf8'));
-          canvases.push({ id: item.canvas?.id || file.slice(0, -4), name: item.canvas?.name || '未命名画布', createdAt: item.canvas?.createdAt, updatedAt: item.canvas?.updatedAt, nodeCount: item.nodes?.length || 0, restoredAt:item.canvas?.restoredAt,restoredFrom:item.canvas?.restoredFrom });
+          canvases.push({ id: item.canvas?.id || file.slice(0, -4), name: item.canvas?.name || '未命名画布', createdAt: item.canvas?.createdAt, updatedAt: item.canvas?.updatedAt, nodeCount: item.nodes?.length || 0, restoredAt:item.canvas?.restoredAt,restoredFrom:item.canvas?.restoredFrom, cloud: item.canvas?.cloud || null });
         } catch {}
       }
       canvases.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));

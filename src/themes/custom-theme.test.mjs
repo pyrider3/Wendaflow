@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { CUSTOM_PRESETS, DEFAULT_CUSTOM_THEME, customThemeVars, normalizeCustomTheme } from './custom-theme.mjs';
+import { resolveThemeAttributes } from './themeMeta.mjs';
 
 test('old five-colour custom themes carry over', () => {
   const t = normalizeCustomTheme({ background: '#101010', surface: '#202020', text: '#eeeeee', accent: '#ff0066', grid: '#333333' });
@@ -61,4 +62,13 @@ test('dark theme card and swatch coloring avoids Chromium oklch(from ...) powerl
   assert.match(darkPopovers, /var\(--node-accent,\s*var\(--node-tint\)\)/);
   assert.match(darkPopovers, /var\(--swatch-dark,\s*var\(--swatch\)\)/);
   assert.match(darkControls, /var\(--node-accent,\s*var\(--node-tint\)\)/);
+});
+
+test('resolveThemeAttributes classifies light, dark, base, gallery, and custom themes cleanly', () => {
+  assert.deepEqual(resolveThemeAttributes('contrast-light'), { theme: 'contrast-light', tone: 'light', themeKind: 'base' });
+  assert.deepEqual(resolveThemeAttributes('contrast-black'), { theme: 'contrast-black', tone: 'dark', themeKind: 'base' });
+  assert.deepEqual(resolveThemeAttributes('obsidian'), { theme: 'obsidian', tone: 'dark', themeKind: 'gallery' });
+  assert.deepEqual(resolveThemeAttributes('fog'), { theme: 'fog', tone: 'light', themeKind: 'gallery' });
+  assert.deepEqual(resolveThemeAttributes('custom', 'dark'), { theme: 'custom', tone: 'dark', themeKind: 'gallery' });
+  assert.deepEqual(resolveThemeAttributes('custom', 'light'), { theme: 'custom', tone: 'light', themeKind: 'gallery' });
 });

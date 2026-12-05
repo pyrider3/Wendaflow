@@ -1,0 +1,170 @@
+/* RichMarkdown: adaptive code blocks, syntax tokens, and safe KaTeX overflow. */
+
+:root {
+  --wf-code-bg: color-mix(in srgb, var(--sx-sunken, #f3f5f4) 92%, transparent);
+  --wf-code-head: color-mix(in srgb, var(--sx-line, #e2e7e4) 48%, transparent);
+  --wf-code-border: color-mix(in srgb, var(--sx-line-strong, #d5ded9) 65%, transparent);
+  --wf-code-fg: #24292f;
+  --hl-kw: #cf222e;
+  --hl-str: #0a3069;
+  --hl-num: #0550ae;
+  --hl-com: #6e7781;
+  --hl-fn: #8250df;
+  --hl-type: #953800;
+  --hl-attr: #116329;
+  --hl-add: #116329;
+  --hl-del: #82071e;
+}
+
+:root[data-tone="dark"] {
+  --wf-code-bg: color-mix(in srgb, var(--sx-sunken, #12151f) 92%, #000000);
+  --wf-code-head: color-mix(in srgb, var(--sx-raised, #1d212d) 82%, transparent);
+  --wf-code-border: color-mix(in srgb, var(--sx-line-strong, #30384c) 75%, transparent);
+  --wf-code-fg: #e6edf3;
+  --hl-kw: #ff7b72;
+  --hl-str: #a5d6ff;
+  --hl-num: #79c0ff;
+  --hl-com: #8b949e;
+  --hl-fn: #d2a8ff;
+  --hl-type: #ffa657;
+  --hl-attr: #7ee787;
+  --hl-add: #7ee787;
+  --hl-del: #ffa198;
+}
+
+.wf-code-block {
+  margin: 8px 0;
+  border: 0.5px solid var(--wf-code-border);
+  border-radius: 12px;
+  background: var(--wf-code-bg);
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.wf-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px 5px 12px;
+  background: var(--wf-code-head);
+  border-bottom: 0.5px solid var(--wf-code-border);
+}
+
+.wf-code-lang {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--sx-muted, #6b7670);
+  text-transform: lowercase;
+  user-select: none;
+}
+
+.wf-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sx-muted, #6b7670);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.wf-code-copy:hover {
+  background: color-mix(in srgb, var(--sx-text, #222) 8%, transparent);
+  color: var(--sx-text, #222);
+}
+.wf-code-copy.copied {
+  color: var(--sx-accent, #1b7556);
+}
+.wf-code-copy svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.markdown-content .wf-code-pre,
+.wf-code-pre {
+  margin: 0 !important;
+  padding: 10px 12px !important;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--wf-code-fg) !important;
+  -webkit-overflow-scrolling: touch;
+}
+.markdown-content .wf-code-pre code,
+.wf-code-pre code {
+  background: transparent !important;
+  padding: 0 !important;
+  color: var(--wf-code-fg) !important;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* Highlight.js semantic token colors */
+.hljs { color: var(--wf-code-fg); }
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-meta .hljs-keyword,
+.hljs-doctag,
+.hljs-template-tag { color: var(--hl-kw); }
+.hljs-string,
+.hljs-regexp,
+.hljs-template-variable,
+.hljs-attribute { color: var(--hl-str); }
+.hljs-number,
+.hljs-literal,
+.hljs-variable.constant_,
+.hljs-symbol,
+.hljs-bullet { color: var(--hl-num); }
+.hljs-comment,
+.hljs-quote { color: var(--hl-com); font-style: italic; }
+.hljs-title,
+.hljs-title.function_,
+.hljs-section { color: var(--hl-fn); }
+.hljs-built_in,
+.hljs-type,
+.hljs-title.class_,
+.hljs-params { color: var(--hl-type); }
+.hljs-attr,
+.hljs-name,
+.hljs-tag,
+.hljs-selector-class,
+.hljs-selector-id { color: var(--hl-attr); }
+.hljs-addition { color: var(--hl-add); background: color-mix(in srgb, var(--hl-add) 14%, transparent); }
+.hljs-deletion { color: var(--hl-del); background: color-mix(in srgb, var(--hl-del) 14%, transparent); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 700; }
+
+/* KaTeX typography & horizontal safety */
+.katex {
+  font-size: 1.05em;
+}
+.katex-display {
+  margin: 0.65em 0 !important;
+  padding: 2px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+.katex-display > .katex {
+  white-space: nowrap;
+}

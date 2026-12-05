@@ -1,12 +1,8 @@
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { buildThread, newestLeaf, threadMessage } from "../canvas/thread.mjs";
+import { RichMarkdown } from "./RichMarkdown.jsx";
 import { useExitAnimation } from "./useExitAnimation.js";
 import "./thread-view.css";
-
-const REMARK_PLUGINS = [remarkGfm];
-const MARKDOWN_COMPONENTS = { a: ({ node, ...props }) => <a {...props} target="_blank" rel="noreferrer" /> };
 
 function Icon({ d }) {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d={d} /></svg>;
@@ -88,7 +84,7 @@ const Entry = memo(function Entry({ entry, focused, branching, tr, statusLabel, 
           <details className="tv-thinking"><summary>{tr("思考过程", "Thinking")}</summary><p>{node.thinking}</p></details>
         )}
         {message.answer
-          ? <div className="tv-md"><ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>{message.answer}</ReactMarkdown></div>
+          ? <div className="tv-md"><RichMarkdown content={message.answer} tr={tr} /></div>
           : message.running ? <p className="tv-phase"><span className="tv-pulse" />{node.generationPhase || tr("正在生成…", "Generating…")}</p> : null}
         {node.error && message.answer !== node.error && <p className="tv-error">{node.error}</p>}
       </div>

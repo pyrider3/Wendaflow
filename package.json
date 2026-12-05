@@ -23,20 +23,24 @@
     "audit:i18n": "node scripts/audit-i18n.mjs",
     "test:quick-thought": "node --test src/quick-thought/*.test.mjs",
     "test:canvas": "node --test src/canvas/*.test.mjs",
-    "test": "node --test src/canvas/*.test.mjs src/quick-thought/*.test.mjs src/agents/*.test.mjs src/components/*.test.mjs src/plugins/*.test.mjs src/plugins/*/*.test.mjs src/agent-api/*.test.mjs src/themes/*.test.mjs",
+    "test": "node --test src/canvas/*.test.mjs src/cloud/*.test.mjs src/quick-thought/*.test.mjs src/agents/*.test.mjs src/components/*.test.mjs src/plugins/*.test.mjs src/plugins/*/*.test.mjs src/agent-api/*.test.mjs src/themes/*.test.mjs",
     "test:agent-api": "node --test src/agent-api/*.test.mjs",
     "mcp": "node scripts/wendaflow-mcp.mjs",
     "wendaflow": "node scripts/wendaflow.mjs",
     "test:public": "node --test deployment/*.test.mjs",
-    "test:cloud": "node --test cloud/*.test.mjs"
+    "test:cloud": "node --test cloud/*.test.mjs src/cloud/*.test.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.4.0",
     "@vitejs/plugin-react": "latest",
+    "highlight.js": "^11.12.0",
+    "katex": "^0.19.1",
     "react": "latest",
     "react-dom": "latest",
     "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "vite": "latest"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import {parse} from '@babel/parser';
-import {isTemporaryCanvas,durableCanvasIndex,mergeCanvases,loadLibrary,writeLibrary,openLibraryTab,visibleLibraryTabs,queryLibrary,summarizeCanvas,duplicateCanvasState,LIBRARY_KEY} from './library.mjs';
+import {isTemporaryCanvas,durableCanvasIndex,mergeCanvases,loadLibrary,writeLibrary,openLibraryTab,visibleLibraryTabs,queryLibrary,summarizeCanvas,duplicateCanvasState,LIBRARY_KEY,folderChildren,folderBreadcrumb,folderDescendantIds,countFolderItems,folderPathLabel,canMoveFolder,flattenFolders,moveFolderInMeta,deleteFolderFromMeta,computeDragAutoScrollDelta} from './library.mjs';
 import {storedZip,crc32} from './zip.mjs';
 const storage=(data=null)=>({getItem:()=>data,setItem:(_key,value)=>data=value});
 test('legacy open and closed canvases merge without overwriting open metadata or discarding content ids',()=>{assert.deepEqual(mergeCanvases([{id:'a',name:'current'}],[{id:'a',name:'old'},{id:'b',name:'closed',closedAt:'old'}]).map(c=>c.name),['current','closed']);const meta=loadLibrary(storage(),[{id:'a'},{id:'b',closedAt:'old'}]);assert.deepEqual(meta.openTabs,['a']);});
@@ -82,4 +82,60 @@ test('discarding a draft removes its catalog, tab, metadata and cached state wit
 test('failed draft metadata persistence preserves the draft',async()=>{
  const catalog=[{id:'a',temporary:true}],ctx={autosavePolicyRef:{current:{}},canvasesRef:{current:catalog},workspaceMetaRef:{current:{openTabs:['a'],cards:{}}},discardedCanvasIdsRef:{current:new Set()},activeCanvasIdRef:{current:'a'},localStorage:{getItem:()=>null,setItem:()=>{throw Error('quota')},removeItem:()=>{}},CANVAS_INDEX_KEY:'index',durableCanvasIndex,setStorageWarning:()=>{},say:s=>s};
  assert.equal(await actual('discardTemporaryCanvas',ctx)('a'),false);assert.equal(ctx.canvasesRef.current,catalog);assert.equal(ctx.discardedCanvasIdsRef.current.size,0);
+});
+
+test('nested folders compute breadcrumbs, recursive counts, cycle-safe moves, and lossless deletion',()=>{
+ const groups=[
+  {id:'work',name:'工作',color:'blue'},
+  {id:'q4',name:'2026规划',parentId:'work'},
+  {id:'sprint',name:'冲刺',parentId:'q4'},
+  {id:'life',name:'生活'},
+ ];
+ const items=[
+  {id:'c1',name:'根画布',updatedAt:'2026-04'},
+  {id:'c2',name:'季度目标',groupId:'work',updatedAt:'2026-03'},
+  {id:'c3',name:'路线图',groupId:'q4',updatedAt:'2026-02'},
+  {id:'c4',name:'迭代1',groupId:'sprint',updatedAt:'2026-05'},
+  {id:'c5',name:'已删画布',groupId:'q4',trashedAt:'now',updatedAt:'2026-06'},
+ ];
+ assert.deepEqual(folderChildren(groups,'').map(g=>g.id),['work','life']);
+ assert.deepEqual(folderChildren(groups,'work').map(g=>g.id),['q4']);
+ assert.deepEqual(folderBreadcrumb(groups,'sprint').map(g=>g.name),['工作','2026规划','冲刺']);
+ assert.equal(folderPathLabel(groups,'sprint'),'工作 / 2026规划 / 冲刺');
+ assert.deepEqual([...folderDescendantIds(groups,'work')].sort(),['q4','sprint','work']);
+ assert.equal(countFolderItems(items,groups,'work'),3);
+ assert.equal(countFolderItems(items,groups,'q4'),2);
+ assert.equal(canMoveFolder(groups,'work','sprint'),false);
+ assert.equal(canMoveFolder(groups,'work','work'),false);
+ assert.equal(canMoveFolder(groups,'q4','life'),true);
+ assert.equal(canMoveFolder(groups,'q4',''),true);
+ assert.deepEqual(flattenFolders(groups,{excludeId:'q4'}).map(entry=>[entry.folder.id,entry.depth]),[['work',0],['life',0]]);
+ assert.deepEqual(queryLibrary(items,{filter:'all',groups,rootOnly:true}).map(c=>c.id),['c1']);
+ assert.deepEqual(queryLibrary(items,{filter:'group:work',groups,includeSubfolders:true,query:'迭代'}).map(c=>c.id),['c4']);
+
+ const meta={version:1,groups,cards:{c2:{groupId:'work'},c3:{groupId:'q4'},c4:{groupId:'sprint'}},openTabs:[],sidebar:false};
+ const moved=moveFolderInMeta(meta,'q4','life');
+ assert.equal(moved.groups.find(g=>g.id==='q4').parentId,'life');
+ const movedRoot=moveFolderInMeta(moved,'q4','');
+ assert.equal(movedRoot.groups.find(g=>g.id==='q4').parentId,undefined);
+
+ const afterDelete=deleteFolderFromMeta(meta,'q4');
+ assert.equal(afterDelete.groups.some(g=>g.id==='q4'),false);
+ assert.equal(afterDelete.groups.find(g=>g.id==='sprint').parentId,'work');
+ assert.equal(afterDelete.cards.c3.groupId,'work');
+
+ // loadLibrary strips cyclic parentIds cleanly without losing folders
+ const cyclicStorage=storage(JSON.stringify({groups:[{id:'a',name:'A',parentId:'b'},{id:'b',name:'B',parentId:'a'}],cards:{},openTabs:[]}));
+ const loaded=loadLibrary(cyclicStorage,[]);
+ assert.equal(loaded.groups.find(g=>g.id==='a').parentId,undefined);
+ assert.equal(loaded.groups.find(g=>g.id==='b').parentId,undefined);
+});
+
+test('computeDragAutoScrollDelta scrolls smoothly near top/bottom edges and stays zero in the middle',()=>{
+ const rect={top:100,bottom:500,height:400};
+ assert.equal(computeDragAutoScrollDelta(300,rect),0);
+ assert.ok(computeDragAutoScrollDelta(110,rect)<0,'near top edge should scroll up');
+ assert.ok(computeDragAutoScrollDelta(70,rect)<computeDragAutoScrollDelta(150,rect),'above top edge should scroll up faster');
+ assert.ok(computeDragAutoScrollDelta(490,rect)>0,'near bottom edge should scroll down');
+ assert.ok(computeDragAutoScrollDelta(530,rect)>computeDragAutoScrollDelta(450,rect),'below bottom edge should scroll down faster');
 });

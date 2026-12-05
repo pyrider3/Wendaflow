@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Button, Field, Group, Input, Row, Select, Switch } from "../settings/ui.jsx";
 import { Callout, Collapse, Icon, IconButton, Segmented, Swatches, Textarea } from "./ui.jsx";
 import { ToolEvent } from "../../cards/ToolEvent.jsx";
 import { ChangesPanel } from "../../cards/ChangesPanel.jsx";
 import { UsageLine } from "../../cards/UsageLine.jsx";
+import { useSwipeDismiss } from "../useSwipeDismiss.js";
 import "../settings/settings.css";
 import "./inspector.css";
 
@@ -24,6 +25,15 @@ export function Inspector({ ctx }) {
     toggleGroupCollapse, toggleGroupLock, toggleGroupAutoFit, unpackGroupToCard,
   } = ctx;
   const [contextOpen, setContextOpen] = useState(false);
+  const sheetRef = useRef(null);
+  const isPhone = typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 700px)").matches);
+  const swipeHandlers = useSwipeDismiss({
+    enabled: isPhone,
+    onDismiss: onClose,
+    sheetRef,
+    scrollSelector: ".ix-scroll",
+    handleSelector: ".ix-grab, .ix-head",
+  });
 
   const patch = (changes) =>
     setNodes((items) => items.map((node) => (node.id === selected.id ? { ...node, ...changes } : node)));
@@ -46,11 +56,14 @@ export function Inspector({ ctx }) {
 
   return (
     <aside
+      ref={sheetRef}
       className={`sx ix${closing ? " closing" : ""}`}
       aria-label={text("currentNode")}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
+      {...swipeHandlers}
     >
+      <div className="ix-grab" aria-hidden="true"><i /></div>
       <header className="ix-head">
         <div className="ix-head-top">
           <span className={`ix-type ${selected.type}`}>

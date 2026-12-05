@@ -1,15 +1,12 @@
 import React, { memo, useMemo, useState } from "react";
 import { planSteps } from "../agents/plan-steps.mjs";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { RichMarkdown } from "../components/RichMarkdown.jsx";
 import { ComicCardBar } from "../plugins/comic/ComicCardBar.jsx";
 import { AgentControls } from "./AgentControls.jsx";
 import { ChangesPanel } from "./ChangesPanel.jsx";
 import { UsageLine } from "./UsageLine.jsx";
 import { ToolEvent } from "./ToolEvent.jsx";
 import { ActivityIcon } from "./ActivityIcon.jsx";
-
-const REMARK_PLUGINS = [remarkGfm];
 
 // A finished "plan first" card: the plan's steps as a checklist, so only the kept ones are carried out.
 function PlanReady({ node, tr, executePlan }) {
@@ -37,43 +34,6 @@ function PlanReady({ node, tr, executePlan }) {
   );
 }
 const EMPTY_ARRAY = [];
-
-const MarkdownBody = memo(function MarkdownBody({
-  content,
-  isAction,
-  artifacts,
-  openActionArtifact,
-}) {
-  const components = useMemo(
-    () => ({
-      a: ({ href, children, ...props }) => (
-        <a
-          {...props}
-          href={href}
-          onClick={(event) => {
-            if (!isAction) return;
-            const label = String(children || "");
-            const artifact = artifacts.find(
-              (item) => item.href === href || item.name === label,
-            );
-            if (!artifact) return;
-            event.preventDefault();
-            event.stopPropagation();
-            openActionArtifact(artifact);
-          }}
-        >
-          {children}
-        </a>
-      ),
-    }),
-    [isAction, artifacts, openActionArtifact],
-  );
-  return (
-    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
-      {content}
-    </ReactMarkdown>
-  );
-});
 
 // Content is separate from the canvas gesture and position shell.
 export function CardContent({
@@ -266,11 +226,12 @@ export function CardContent({
           onWheel={handleCardWheel}
         >
           {!ideaIsBody && (
-            <MarkdownBody
+            <RichMarkdown
               content={node.content}
               isAction={node.type === "action"}
               artifacts={artifacts}
               openActionArtifact={openActionArtifact}
+              tr={tr}
             />
           )}
           {showNodeThinking && (

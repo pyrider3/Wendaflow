@@ -386,17 +386,21 @@
 @keyframes sx-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 
 @media (max-width: 760px) {
-  .sx-card { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); width: calc(100% - 20px); height: calc(100% - 20px); border-radius: 20px; }
-  .sx-side { flex-direction: row; align-items: center; gap: 10px; padding: 12px; border-right: 0; border-bottom: 1px solid var(--sx-line); overflow-x: auto; }
+  .sx-card { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; }
+  .sx-side { flex-direction: row; align-items: center; gap: 6px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; border-right: 0; border-bottom: 1px solid var(--sx-line); overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; mask-image: linear-gradient(90deg, #000 92%, transparent); }
+  .sx-side::-webkit-scrollbar { display: none; }
   .sx-brand { display: none; }
-  .sx-nav { flex-direction: row; }
+  .sx-nav { flex-direction: row; gap: 6px; padding-right: 18px; }
   .sx-nav-pill { display: none; }
-  .sx-nav button { flex: none; }
-  .sx-nav button.active { background: var(--sx-accent-soft); }
-  .sx-nav button span { display: none; }
-  .sx-nav button.active span { display: inline; }
-  .sx-scroll { padding: 22px 16px 26px; }
-  .sx-fields { grid-template-columns: 1fr; }
+  .sx-nav button { flex: none; padding: 0 12px; gap: 6px; white-space: nowrap; }
+  .sx-nav button.active { background: var(--sx-accent-soft); color: var(--sx-accent); font-weight: 600; }
+  .sx-nav button span { display: inline; font-size: 13px; }
+  .sx-close { top: 14px; right: 14px; width: 40px; height: 40px; }
+  .sx-scroll { padding: 18px 14px calc(32px + env(safe-area-inset-bottom) + var(--kb-inset, 0px)); scroll-padding-bottom: calc(96px + var(--kb-inset, 0px)); }
+  .sx-fields, .mc-fields { grid-template-columns: 1fr; }
+  .mc-grid, .mc-preset-grid { grid-template-columns: 1fr; }
+  .mc-panel > header { flex-wrap: wrap; }
+  .mc-panel > footer { flex-wrap: wrap; }
   .sx-row { flex-direction: column; align-items: stretch; gap: 10px; }
   .sx-sponsors { grid-template-columns: 1fr; }
 }

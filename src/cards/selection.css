@@ -5,7 +5,7 @@
   --card-selection-surface: #ffffff;
   --card-selection-gap: #ffffff;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"], [data-theme="contrast-blue"], [data-theme="contrast-amber"], [data-theme="contrast-plum"]) {
+:root[data-theme][data-tone="dark"] {
   --card-selection: #80bdff;
   --card-selection-surface: #19232e;
   --card-selection-gap: #10151c;

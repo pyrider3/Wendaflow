@@ -25,30 +25,9 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
 }
-.theme-presets i[data-swatch="sage"] {
-  background: #dfeae3;
-}
-.theme-presets i[data-swatch="paper"] {
-  background: #f4eee3;
-}
-.theme-presets i[data-swatch="midnight"] {
-  background: #14201c;
-}
-.theme-presets i[data-swatch="graphite"] {
-  background: #303335;
-}
 .theme-presets i[data-swatch="contrast-light"] {
   background: #fff;
   box-shadow: inset 0 0 0 3px #111;
-}
-.theme-presets i[data-swatch="contrast-blue"] {
-  background: #1189e6;
-}
-.theme-presets i[data-swatch="contrast-amber"] {
-  background: #ffbf2f;
-}
-.theme-presets i[data-swatch="contrast-plum"] {
-  background: #cf7cff;
 }
 .theme-presets i[data-swatch="custom"] {
   background: conic-gradient(
@@ -58,24 +37,24 @@
     #c8d4cd 0
   );
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .canvas-tabs
   button,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .quiet-button,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .rail-button,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .composer,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .settings-panel,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .search-panel,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .library-panel,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .canvas-overview,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .agent-config-popover {
   background: linear-gradient(
     145deg,
@@ -88,7 +67,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 18px 46px rgba(0, 0, 0, 0.34);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .canvas-tabs
   > button.active {
   border-color: rgba(110, 205, 159, 0.58);
@@ -100,110 +79,110 @@
     0 8px 20px rgba(0, 0, 0, 0.34),
     0 0 0 1px rgba(72, 172, 123, 0.11);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .canvas-tabs
   > button.active::before {
   background: rgba(238, 255, 247, 0.28);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   button,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   input,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   select,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   textarea {
   color: #e7ece9;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .agent-config-popover
   input,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .agent-config-popover
   select,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .inline-workspace,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .segmented,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .attach-button,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .agent-summary-button {
   background: rgba(255, 255, 255, 0.065);
   border-color: rgba(255, 255, 255, 0.11);
   color: #dce4df;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .theme-presets
   button {
   background-color: rgba(255, 255, 255, 0.055);
   border-color: rgba(255, 255, 255, 0.1);
   color: #dce4df;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .sponsor-preview-wallet {
   border-color: #415249;
   background: #18221d;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .workspace-setting
   span {
   color: #929d97;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .workspace-setting,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .agent-advanced-settings {
   background: #282e31;
   border-color: #3b4448;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .theme-presets
   button {
   background: #30373a;
   color: #d9dfdc;
   border-color: #444d51;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .theme-presets
   button.active {
   border-color: #65ad8d;
   box-shadow: 0 0 0 2px rgba(101, 173, 141, 0.17);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .status.done {
   background: #33403a;
   color: #b9cec4;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .status.running {
   background: #214a3b;
   color: #8de1bc;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .status.approval {
   background: #514126;
   color: #f1ce83;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .status.failed {
   background: #542e2c;
   color: #f1aaa3;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .status.stopped {
   background: #45413a;
   color: #d2c8b4;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .path-item
   small,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .request-history-list
   small {
   color: #b5c0ba;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer {
   background: #202529;
   border-color: #3a4347;
@@ -212,7 +191,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
     0 18px 46px rgba(0, 0, 0, 0.38);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer.branching {
   border-color: #3c8265;
   box-shadow:
@@ -220,30 +199,30 @@
     0 0 0 3px rgba(61, 139, 103, 0.13),
     0 20px 50px rgba(0, 0, 0, 0.38);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   textarea {
   color: #eef2f0;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   textarea::placeholder {
   color: #838e89;
   opacity: 1;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   .segmented {
   background: #30373a;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   .segmented
   button {
   color: #b9c2bd;
   background: transparent;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   .segmented
   button.selected {
@@ -251,52 +230,52 @@
   color: #f4faf7;
   box-shadow: none;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   select,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .composer
   .agent-summary-button,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .composer
   .attach-button,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .composer
   .parallel-toggle {
   background: #171b1e;
   border: 1px solid #414b50;
   color: #e4eae7;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   select:disabled,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .composer
   button:disabled {
   color: #8c9691;
   opacity: 0.72;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   .context-toggle {
   background: #30383b;
   border-color: #485358;
   color: #d2dad6;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   .context-toggle.active {
   background: #28503f;
   border-color: #477761;
   color: #9de2c2;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   .context-inspector {
   background: #1a1f22;
   border-color: #3c4549;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   .context-inspector
   button
@@ -304,53 +283,53 @@
   background: #30483e;
   color: #a0ddc1;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   .shortcut {
   color: #9ca6a1;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .branch-feedback {
   background: #26312d;
   border-color: #42544b;
   color: #9edbbb;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .running-line,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .success-line {
   background: #263a32;
   color: #9bdcbe;
   border-color: #3d594c;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .execution-record {
   background: #252c2f;
   border-color: #3c464a;
   color: #cbd3cf;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .fork-button,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .collapse-button {
   background: #252d30;
   border-color: #465156;
   color: #9fd7bd;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .collapse-button.collapsed {
   background: #29473b;
   border-color: #416957;
   color: #a6e3c6;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .fork-button.armed {
   background: #2f765a;
   border-color: #4b9777;
   color: #fff;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .stop-generation {
   z-index: 12;
   border-color: #ef8176;
@@ -359,169 +338,169 @@
   box-shadow: 0 5px 16px rgba(0, 0, 0, 0.35);
   font-weight: 700;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .stop-generation:hover {
   background: #a33e37;
   border-color: #ffaaa0;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .action-artifacts {
   border-top-color: #3c4744;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .action-live-feed {
   border-top-color: #3c4744;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .action-live-feed
   article {
   background: #20292c;
   border-color: #3b464a;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .action-live-feed
   strong {
   color: #e7eeea;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .action-terminal {
   background: #182124;
   border-color: #3b464a;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .action-terminal
   pre {
   color: #d8e1dc;
   border-top-color: #3b464a;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .action-artifacts
   > div
   > a,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .action-artifacts
   > div
   > div {
   background: #20292c;
   border-color: #3b464a;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .action-artifacts
   strong {
   color: #e7eeea;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   .segmented::before {
   background: #496057;
   box-shadow: none;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .composer
   .segmented
   button.selected {
   background: transparent;
   color: #f4faf7;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .markdown-content
   strong {
   color: #f0f3f1;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .node
   .markdown-content {
   color: #d8e1dc;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .node
   .markdown-content
   h1,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .node
   .markdown-content
   h2,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .node
   .markdown-content
   h3 {
   color: #f4f7f5;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .node
   .markdown-content
   blockquote {
   border-left-color: #79b99b;
   color: #c4d0ca;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .node
   .markdown-content
   code {
   background: rgba(164, 197, 179, 0.16);
   color: #e1efe8;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .node
   .markdown-content
   th,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .node
   .markdown-content
   td {
   border-color: #46534d;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .node
   .markdown-content
   a {
   color: #8ed6b5;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .node-kind {
   color: #b2c0b9;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .node-tags
   span {
   background: rgba(103, 171, 136, 0.2);
   color: #c2ead4;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .output-assets
   a {
   background: #26332e;
   border-color: #45564d;
   color: #d5e9df;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .generation-progress {
   color: #b8d0c2;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .thinking-output {
   border-color: #4a5d54;
   background: #202b26;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .thinking-output
   summary {
   color: #b8d9c7;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .markdown-content::-webkit-scrollbar-track {
   background: rgba(255, 255, 255, 0.055);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .markdown-content::-webkit-scrollbar-thumb {
   background: linear-gradient(180deg, #79aa91, #527b68) padding-box;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .image-attachment,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .file-attachment,
-    :root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+    :root[data-theme][data-tone="dark"]
   .code-attachment {
   background: rgba(255, 255, 255, 0.055);
   border-color: rgba(255, 255, 255, 0.09);
@@ -725,28 +704,28 @@
     0 0 0 3px #d98cff,
     0 9px 0 rgba(217, 140, 255, 0.3);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   .canvas-tabs
   > button.active {
   box-shadow:
     inset 0 1px 0 rgba(210, 255, 232, 0.18),
     inset 0 -1px 0 rgba(0, 0, 0, 0.22);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"], [data-theme="contrast-blue"], [data-theme="contrast-amber"], [data-theme="contrast-plum"])
+:root[data-theme][data-tone="dark"]
   .model-picker
   > button {
   background: #171f23;
   border-color: #424e52;
   color: #edf2ef;
 }
-:where(:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"], [data-theme="contrast-blue"], [data-theme="contrast-amber"], [data-theme="contrast-plum"]))
+:where(:root[data-theme][data-tone="dark"])
   button {
   /* Neutral, so unstyled buttons in every dark theme stop looking grey-green. */
   background-color: color-mix(in srgb, #ffffff 7%, transparent);
   border-color: color-mix(in srgb, #ffffff 16%, transparent);
   color: #e9ecf2;
 }
-:where(:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]))
+:where(:root[data-theme][data-tone="dark"])
   button:hover {
   background-color: color-mix(in srgb, #ffffff 13%, transparent);
 }
@@ -774,25 +753,25 @@
 :where(:root[data-theme="contrast-plum"]) button:hover {
   background-color: #51256f;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"], [data-theme="contrast-blue"], [data-theme="contrast-amber"], [data-theme="contrast-plum"])
+:root[data-theme][data-tone="dark"]
   .model-picker
   > button.open {
   background: #263d33;
   border-color: #65ad8d;
   box-shadow: 0 0 0 3px rgba(101, 173, 141, 0.17);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"], [data-theme="contrast-blue"], [data-theme="contrast-amber"], [data-theme="contrast-plum"])
+:root[data-theme][data-tone="dark"]
   .model-picker-menu {
   background: #1d2528;
   border-color: #424d51;
   box-shadow: 0 16px 35px rgba(0, 0, 0, 0.42);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"], [data-theme="contrast-blue"], [data-theme="contrast-amber"], [data-theme="contrast-plum"])
+:root[data-theme][data-tone="dark"]
   .model-picker-menu
   button {
   color: #e6eeea;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"], [data-theme="contrast-blue"], [data-theme="contrast-amber"], [data-theme="contrast-plum"])
+:root[data-theme][data-tone="dark"]
   .model-picker-menu
   button.selected {
   background: #285040;

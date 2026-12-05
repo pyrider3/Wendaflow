@@ -5,7 +5,8 @@ import {SettingsDialog} from './components/settings/SettingsDialog.jsx';
 import {BrandMark} from './components/BrandMark.jsx';
 import {Page,Group,Row,Fields,Field,Input,Select,Switch,Button,Chips,Status} from './components/settings/ui.jsx';
 import {PersonalCloud} from './cloud/PersonalCloud.jsx';
-import {isTemporaryCanvas,durableCanvasIndex,LIBRARY_KEY,mergeCanvases,loadLibrary,writeLibrary,openLibraryTab,visibleLibraryTabs,duplicateCanvasState,reorderLibraryTabs,libraryItems as listLibraryCanvases,summarizeCanvas} from './canvas/library.mjs';
+import {mergeCloudIntoPickerItems,collectLocalCanvasesToUpload,computeCrossScreenViewport} from './cloud/syncHelpers.mjs';
+import {isTemporaryCanvas,durableCanvasIndex,LIBRARY_KEY,mergeCanvases,loadLibrary,writeLibrary,openLibraryTab,visibleLibraryTabs,duplicateCanvasState,reorderLibraryTabs,libraryItems as listLibraryCanvases,summarizeCanvas,moveFolderInMeta,deleteFolderFromMeta,folderParentId} from './canvas/library.mjs';
 import {storedZip} from './canvas/zip.mjs';
 import {CanvasHome} from './components/CanvasWorkspace.jsx';
 import {canEditCard,cardIds,pastedCardNodes} from './cards/interaction-policy.mjs';
@@ -31,6 +32,8 @@ import {openJobStream} from './agents/job-stream.js';
 import {ModelMenu} from './components/ModelMenu.jsx';
 import {ParallelModelPicker, buildParallelModelItems, pruneParallelSelection} from './components/ParallelModelPicker.jsx';
 import { DEFAULT_CUSTOM_THEME, customThemeVars, normalizeCustomTheme } from './themes/custom-theme.mjs';
+import { resolveThemeAttributes } from './themes/themeMeta.mjs';
+import { LONG_PRESS_MS, shouldCancelLongPress, computeKeyboardInset, computeVisualViewportLayout, isKeyboardOpen, computeMobileFocusViewport, shouldTouchPanFromCard, updatePanVelocity, stepPanInertia } from './components/mobileViewport.mjs';
 // Themes that were removed, and the closest one that replaces a saved choice of them.
 const RETIRED_THEMES = { sage: 'fog', paper: 'notebook', midnight: 'obsidian', graphite: 'obsidian', starlight: 'obsidian' };
 import {ExitAnimated} from './components/useExitAnimation.js';
@@ -79,88 +82,21 @@ const PiSessionImport = lazy(() => import('./components/PiSessionImport.jsx').th
 const ShortcutHelp = lazy(() => import('./quick-thought/ShortcutHelp.jsx').then((m) => ({ default: m.ShortcutHelp })));
 const EMPTY_LIST = [];
 import { pulseThought, animateSlice } from './quick-thought/motion.js';
-import { buildCatalog, translate, localizeKnown } from './i18n/catalog.mjs';
+import { createLazyCatalog, loadLocalePack, translate, localizeKnown } from './i18n/runtime.mjs';
+import { AppErrorBoundary, SurfaceErrorBoundary } from './components/ErrorBoundary.jsx';
+import { MobileMoreMenu, MobileDock } from './components/MobileChrome.jsx';
+import { CanvasContextMenus } from './components/CanvasContextMenus.jsx';
+import { SearchPanel, LibraryPanel, CanvasMiniMap, MergeWorkbench, RelationEditorPopover } from './components/WorkspaceOverlays.jsx';
+import {
+  CANVAS_INDEX_KEY, isNewerVersion, hasCopyableTextSelection, capturePointer,
+  openCanvasDb, readCanvasState, writeCanvasState, deleteCanvasState,
+  loadState, ancestors, patchLatestRequest, semanticPreview,
+  findBranchPosition, isDescendant, outputAssets, localArtifactPath,
+} from './canvas/canvasDb.mjs';
 import { chatOptionSupport, contextAttachments, contextMessages, contextPlan, listOllamaModels, streamCloud, streamOllama } from './modelGateway';
 
-const CANVAS_INDEX_KEY = 'branchspace-canvas-index';
-const CANVAS_DB_NAME = 'wonderful-canvas-store';
-const CANVAS_DB_VERSION = 1;
-const CANVAS_STORE = 'canvases';
 const OFFICIAL_NOTIFICATION_SERVER = 'https://wendaflow.qnjyxh.xyz';
 const APP_VERSION = '0.2.15';
-
-function isNewerVersion(candidate, current) {
-  const numbers = (value) => String(value || '').replace(/^v/i, '').split(/[^0-9]+/).filter(Boolean).map(Number);
-  const next = numbers(candidate); const now = numbers(current);
-  for (let index = 0; index < Math.max(next.length, now.length); index += 1) {
-    const delta = (next[index] || 0) - (now[index] || 0);
-    if (delta) return delta > 0;
-  }
-  return false;
-}
-
-function hasCopyableTextSelection() {
-  const selection = window.getSelection?.();
-  return !!selection && !selection.isCollapsed && selection.rangeCount > 0 && !!selection.toString().trim();
-}
-
-function capturePointer(target, pointerId) {
-  try {
-    target?.setPointerCapture?.(pointerId);
-  } catch {}
-}
-
-let canvasDbPromise = null;
-function openCanvasDb() {
-  if (canvasDbPromise) return canvasDbPromise;
-  canvasDbPromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(CANVAS_DB_NAME, CANVAS_DB_VERSION);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(CANVAS_STORE)) request.result.createObjectStore(CANVAS_STORE);
-    };
-    request.onsuccess = () => {
-      const db = request.result;
-      const reset = () => { canvasDbPromise = null; };
-      db.onclose = reset;
-      db.onversionchange = () => { db.close(); reset(); };
-      resolve(db);
-    };
-    request.onerror = () => {
-      canvasDbPromise = null;
-      reject(request.error || new Error(tr('无法打开画布数据库',"Cannot open canvas database")));
-    };
-  });
-  return canvasDbPromise;
-}
-
-async function readCanvasState(id, raw = false) {
-  const db = await openCanvasDb();
-  return new Promise((resolve, reject) => {
-    const request = db.transaction(CANVAS_STORE, 'readonly').objectStore(CANVAS_STORE).get(id);
-    request.onsuccess = () => {try{const saved=request.result;resolve(saved?(raw?saved:normalizeWdf({...saved,format:saved.format||'branchspace-wdf'})):null);}catch(error){reject(error);}};
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function writeCanvasState(id, state) {
-  const db = await openCanvasDb();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(CANVAS_STORE, 'readwrite');
-    transaction.objectStore(CANVAS_STORE).put(state, id);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-  });
-}
-
-async function deleteCanvasState(id) {
-  const db = await openCanvasDb();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(CANVAS_STORE, 'readwrite');
-    transaction.objectStore(CANVAS_STORE).delete(id);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-  });
-}
 
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta';
 const CLOUD_FORMAT_PRESETS = {
@@ -235,7 +171,7 @@ const COMPLETE_UI_PACKS = {
 
 let cachedTranslations = null;
 function getTranslations() {
-  if (!cachedTranslations) cachedTranslations = buildCatalog(UI_COPY, PHRASE_PACKS, COMPLETE_UI_PACKS);
+  if (!cachedTranslations) cachedTranslations = createLazyCatalog(UI_COPY, PHRASE_PACKS, COMPLETE_UI_PACKS);
   return cachedTranslations;
 }
 function translateLocale(locale, chinese, english) {
@@ -250,16 +186,6 @@ function readUiLanguage() {
 }
 // Helpers outside React resolve the current persisted locale on each invocation.
 function tr(chinese, english) { return translateLocale(readUiLanguage(), chinese, english); }
-
-function loadState(canvasId) {
-  try {
-    if (canvasId) {
-      const canvasValue = JSON.parse(localStorage.getItem(`branchspace-canvas-${canvasId}`));
-      if (Array.isArray(canvasValue?.nodes)) return normalizeWdf({...canvasValue,format:canvasValue.format||'branchspace-wdf'});
-    }
-  } catch {}
-  return { nodes: [], selectedId: null, collapsedIds: [], viewport: { x: 20, y: 20, zoom: .9 } };
-}
 
 function loadCanvasBoot() {
   const now = new Date().toISOString();
@@ -279,85 +205,16 @@ function formatCanvasTime(value, language = 'zh-CN') {
   return new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 }
 
-function ancestors(nodes, id) {
-  const map = new Map(nodes.map((node) => [node.id, node]));
-  const result = [];
-  let cursor = map.get(id);
-  const seen = new Set();
-  while (cursor && !seen.has(cursor.id)) {
-    seen.add(cursor.id);
-    result.unshift(cursor);
-    cursor = cursor.parentId ? map.get(cursor.parentId) : null;
-  }
-  for (const node of [...result]) {
-    for (const extraId of node.extraParentIds || []) {
-      const extra = map.get(extraId);
-      if (extra && !seen.has(extraId)) { seen.add(extraId); result.unshift(extra); }
-    }
-  }
-  return result;
-}
-
 function statusLabel(status, language = 'zh-CN') {
   const tr = (zh,en) => translateLocale(language,zh,en);
   const labels = {done:tr('已完成','Completed'),queued:tr('排队中','Queued'),running:tr('执行中','Running'),thinking:tr('思考中','Thinking'),streaming:tr('生成中','Generating'),approval:tr('等待授权','Awaiting approval'),failed:tr('失败','Failed'),stopped:tr('已暂停','Stopped')};
   return labels[status] || '';
 }
 
-function patchLatestRequest(item, patch) {
-  const requestRecord = { ...(item.requestRecord || {}), ...patch };
-  const requestHistory = [...(item.requestHistory || [])];
-  if (requestHistory.length) requestHistory[requestHistory.length - 1] = { ...requestHistory[requestHistory.length - 1], ...patch };
-  else if (Object.keys(requestRecord).length) requestHistory.push(requestRecord);
-  return { ...item, requestRecord, requestHistory };
-}
-
-function semanticPreview(zoom) {
-  // The visual hand-off itself is animated in CSS. Keeping this target binary
-  // means a stopped wheel can never leave a card in a half-preview state.
-  // The boundary is deliberately ahead of the compact layout threshold so a
-  // single ordinary wheel notch completes the preview change.
-  return zoom < 0.54 ? 1 : 0;
-}
-
-function findBranchPosition(nodes, parent, nodeSizes) {
-  const parentSize = nodeSizes.get(parent.id) || { width: parent.manualWidth || 224, height: parent.manualHeight || 110 };
-  const x = parent.x + parentSize.width + 86;
-  const offsets = [0, 155, -155, 310, 465, -310, 620, -465, 775, -620];
-  const overlaps = (candidateY) => nodes.some((node) => {
-    const size = nodeSizes.get(node.id) || { width: node.manualWidth || 224, height: node.manualHeight || 110 };
-    return x < node.x + size.width + 28 && x + 224 + 28 > node.x && candidateY < node.y + size.height + 28 && candidateY + 110 + 28 > node.y;
-  });
-  const offset = offsets.find((value) => !overlaps(parent.y + value));
-  return { x, y: parent.y + (offset ?? offsets[offsets.length - 1]) };
-}
-
-function isDescendant(nodes, nodeId, ancestorId) {
-  const map = new Map(nodes.map((node) => [node.id, node]));
-  let cursor = map.get(nodeId);
-  const seen = new Set();
-  while (cursor?.parentId && !seen.has(cursor.id)) {
-    seen.add(cursor.id);
-    if (cursor.parentId === ancestorId) return true;
-    cursor = map.get(cursor.parentId);
-  }
-  return false;
-}
-
 function questionTitle(text, fallback = tr('新起点',"New starting point")) {
   // A node title is the user's actual question/idea, not a generated summary.
   // Keep every word; the compact canvas renderer decides how much to display.
   return (text || '').trim().replace(/\s+/g, ' ') || fallback;
-}
-
-function outputAssets(content = '') {
-  return [...content.matchAll(/!?\[([^\]]*)\]\(([^)]+)\)/g)].map((match) => ({ name: match[1] || match[2].split('/').pop(), url: match[2], image: match[0].startsWith('!') || /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(match[2]) })).slice(0, 6);
-}
-
-function localArtifactPath(artifact) {
-  if (artifact?.localPath) return artifact.localPath;
-  const value = String(artifact?.href || '').trim().replace(/^file:\/\//i, '');
-  return /^[A-Za-z]:[\\/]/.test(value) ? decodeURIComponent(value) : '';
 }
 
 function actionArtifacts(node) {
@@ -400,8 +257,8 @@ function App() {
   const workspaceMetaRef=useRef(workspaceMeta);
   const canvasesRef=useRef(canvases);
   useLayoutEffect(()=>{canvasesRef.current=canvases;},[canvases]);
-  const [canvasFilter,setCanvasFilter]=useState('recent');
-  const [canvasManagementOpen,setCanvasManagementOpen]=useState(false);
+  const [canvasFilter,setCanvasFilter]=useState('all');
+  const [canvasManagementOpen,setCanvasManagementOpen]=useState(true);
   const canvasPickerOpenerRef=useRef(null);
   const [workspaceBusy,setWorkspaceBusy]=useState(false);
   const workspaceBusyRef=useRef(false);
@@ -439,13 +296,16 @@ function App() {
   const [canvasTransition, setCanvasTransition] = useState('');
   const [theme, setTheme] = useState(() => { const saved = localStorage.getItem('wonderful-theme'); return !saved ? 'contrast-light' : RETIRED_THEMES[saved] || (/^(contrast-(blue|amber|plum)|slate)$/.test(saved) ? 'obsidian' : saved); });
   const [uiLanguage, setUiLanguage] = useState(readUiLanguage);
+  const selectUiLanguage = (next) => {
+    void loadLocalePack(getTranslations(), next).finally(() => setUiLanguage(next));
+  };
   const [quickThought, setQuickThought] = useState(()=>localStorage.getItem('wendaflow-quick-thought')==='1');
   const [quickEditor,setQuickEditor]=useState(null);
   const previousNodeType=useRef('conversation');
   const quickSpace=useRef(false);
   const quickCopy=quickThoughtCopy(uiLanguage);
   useEffect(()=>{localStorage.setItem('wendaflow-quick-thought',quickThought?'1':'0');},[quickThought]);
-  useEffect(()=>{panFramesRef.current?.clear();dragFramesRef.current?.clear();resizeFramesRef.current?.clear();relationFramesRef.current?.clear();marqueeRectRef.current=null;relationRectRef.current=null;panInputRef.current=null;cameraGestureRef.current=false;if(sizePublishTimerRef.current)clearTimeout(sizePublishTimerRef.current);if(foldTimerRef.current)clearTimeout(foldTimerRef.current);setFoldingId(null);setInspectorOpen(false);setSelectedConnections([]);setLineSelectionMenu(null);setLinkingFrom(null);setDragging(null);setMarquee(null);setRelationDrag(null);relationDragRef.current=null;setEditingNode(null);setEditingGroupId(null);setInlineEditSize(null);setQuickEditor(null);quickBlankClick.current=null;clearQuickSlicePreview();},[activeCanvasId]);
+  useEffect(()=>{panFramesRef.current?.clear();dragFramesRef.current?.clear();resizeFramesRef.current?.clear();relationFramesRef.current?.clear();marqueeRectRef.current=null;relationRectRef.current=null;panInputRef.current=null;cameraGestureRef.current=false;if(sizePublishTimerRef.current)clearTimeout(sizePublishTimerRef.current);if(foldTimerRef.current)clearTimeout(foldTimerRef.current);setFoldingId(null);setInspectorOpen(false);setSelectedConnections([]);setLineSelectionMenu(null);setLinkingFrom(null);setDragging(null);setMarquee(null);setRelationDrag(null);relationDragRef.current=null;setEditingNode(null);setEditingGroupId(null);setInlineEditSize(null);setQuickEditor(null);quickBlankClick.current=null;clearQuickSlicePreview();setMobileSelectMode(false);setMobileComposerToolsOpen(false);},[activeCanvasId]);
   useEffect(()=>{
     const down=e=>{if(e.key===' '&&!e.target.closest?.('input,textarea,select,button,[contenteditable="true"]')){quickSpace.current=true;canvasRef.current?.classList.add('space-panning');e.preventDefault();}};
     const up=e=>{if(e.key===' '){quickSpace.current=false;canvasRef.current?.classList.remove('space-panning');}};const blur=()=>{quickSpace.current=false;canvasRef.current?.classList.remove('space-panning');};
@@ -713,6 +573,7 @@ function App() {
     let frame = 0, last = null;
     const paint = () => { frame = 0; if (!last) return; const { el, x, y } = last; el.style.setProperty('--glow-x', `${x}px`); el.style.setProperty('--glow-y', `${y}px`); };
     const move = (event) => {
+      if (event.pointerType === 'touch') return;
       const el = event.target instanceof Element ? event.target.closest('.composer') : null;
       document.querySelectorAll('.composer.glowing').forEach((item) => { if (item !== el) item.classList.remove('glowing'); });
       if (!el) { last = null; return; }
@@ -745,6 +606,17 @@ function App() {
     };
   }, [parallelMenuOpen]);
   const [minimapOpen, setMinimapOpen] = useState(() => localStorage.getItem('branchspace-minimap') === 'true');
+  const [kbInset, setKbInset] = useState(0);
+  const [kbOpen, setKbOpen] = useState(false);
+  const kbOpenRef = useRef(false);
+  const [mobileSelectMode, setMobileSelectMode] = useState(false);
+  const mobileSelectModeRef = useRef(false);
+  mobileSelectModeRef.current = mobileSelectMode;
+  const [mobileComposerToolsOpen, setMobileComposerToolsOpen] = useState(false);
+  useEffect(() => { setMobileComposerToolsOpen(false); }, [branchingFrom, rootComposerOpen, activeCanvasId]);
+  const longPressRef = useRef(null);
+  const suppressCardClickUntilRef = useRef(0);
+  const dragStartedRef = useRef(false);
   const canvasRef = useRef(null);
   const viewportRef = useRef(viewport);
   const targetViewportRef = useRef(viewport);
@@ -752,6 +624,9 @@ function App() {
   const previewLayoutTimerRef = useRef(null);
   const previewContentTimerRef = useRef(null);
   const zoomFrameRef = useRef(null);
+  const inertiaFrameRef = useRef(null);
+  const inertiaTimeRef = useRef(null);
+  const inertiaVelRef = useRef(null);
   const connectionFrameRef = useRef(null);
   const canvasTransitionTimerRef = useRef(null);
   const closeTimerRef = useRef(null);
@@ -894,12 +769,35 @@ function App() {
   const activeCloud = cloudProfiles.find((profile) => profile.id === activeCloudId) || cloudProfiles[0] || DEFAULT_CLOUD;
   const activeCanvas = canvases.find((canvas) => canvas.id === activeCanvasId) || canvases[0];
   const workspaceItems=useMemo(()=>listLibraryCanvases(canvases,workspaceMeta),[canvases,workspaceMeta]);
-  useEffect(()=>{if(canvasMenuOpen&&!PUBLIC_WEB)void refreshSavedCanvases();},[canvasMenuOpen]);
+  const [cloudState,setCloudState]=useState({user:null,documents:[],status:'',autoSync:false});
+  const cloudActionsRef=useRef(null);
+  useEffect(()=>{
+    if(!canvasMenuOpen)return;
+    if(!PUBLIC_WEB)void refreshSavedCanvases();
+    void cloudActionsRef.current?.refresh?.().catch(()=>{});
+  },[canvasMenuOpen]);
+  useEffect(()=>{if(cloudState.user&&!PUBLIC_WEB)void refreshSavedCanvases();},[cloudState.user?.id]);
   const pickerItems=useMemo(()=>{
     const known=new Set(canvases.map(canvas=>canvas.id));
-    const fromBackend=savedCanvases.filter(canvas=>canvas.id&&!known.has(canvas.id)).map(canvas=>({id:canvas.id,name:canvas.name||'Untitled',createdAt:canvas.createdAt,updatedAt:canvas.updatedAt,lastOpenedAt:canvas.updatedAt,fromBackend:true}));
-    return fromBackend.length?[...workspaceItems,...fromBackend]:workspaceItems;
-  },[workspaceItems,savedCanvases,canvases]);
+    const fromBackend=savedCanvases.filter(canvas=>canvas.id&&!known.has(canvas.id)).map(canvas=>{
+      const cardMeta=workspaceMeta.cards[canvas.id]||{};
+      return {...cardMeta,id:canvas.id,name:canvas.name||'Untitled',createdAt:canvas.createdAt,updatedAt:canvas.updatedAt,lastOpenedAt:cardMeta.lastOpenedAt||canvas.updatedAt,fromBackend:true,cloud:canvas.cloud||null};
+    });
+    const localCombined=fromBackend.length?[...workspaceItems,...fromBackend]:workspaceItems;
+    return mergeCloudIntoPickerItems(localCombined,cloudState.user,cloudState.documents).map(item=>{
+      if(!item.fromCloud)return item;
+      const cardMeta=workspaceMeta.cards[item.id];
+      return cardMeta?{...item,groupId:cardMeta.groupId||'',starred:Boolean(cardMeta.starred)}:item;
+    });
+  },[workspaceItems,savedCanvases,canvases,workspaceMeta.cards,cloudState.user,cloudState.documents]);
+  const localLinkedDocs=useMemo(()=>{
+    const owner=cloudState.user?.id,map=new Map();
+    if(!owner)return map;
+    for(const c of canvases)if(c.cloud?.owner===owner&&c.cloud?.id)map.set(c.cloud.id,{localId:c.id,revision:Number(c.cloud.revision)||0});
+    for(const a of savedCanvases)if(a.cloud?.owner===owner&&a.cloud?.id&&!map.has(a.cloud.id))map.set(a.cloud.id,{localId:a.id,revision:Number(a.cloud.revision)||0});
+    return map;
+  },[canvases,savedCanvases,cloudState.user?.id]);
+  const localUploadCandidates=useMemo(()=>collectLocalCanvasesToUpload({canvases,savedCanvases,workspaceCards:workspaceMeta.cards,activeCanvasId,activeNodeCount:nodes.length,userId:cloudState.user?.id||null,publicWeb:PUBLIC_WEB}),[canvases,savedCanvases,workspaceMeta.cards,activeCanvasId,nodes.length,cloudState.user?.id]);
   const workspaceTabs=workspaceMeta.openTabs.map(id=>canvases.find(c=>c.id===id)).filter(c=>c&&!workspaceMeta.cards[c.id]?.trashedAt);
   const headerCanvases=workspaceTabs;
   useEffect(()=>{
@@ -937,7 +835,7 @@ function App() {
       }
     })();return()=>{cancelled=true;};
   },[]);
-  useLayoutEffect(()=>{canvasPickerOpenerRef.current=()=>showCanvasHome('recent');});
+  useLayoutEffect(()=>{canvasPickerOpenerRef.current=()=>showCanvasHome('all',true);});
   useEffect(()=>{
     const handler=event=>{
       const typing=event.target.closest?.('textarea,input,select,[contenteditable="true"]');
@@ -1078,7 +976,12 @@ function App() {
   useEffect(() => {
     localStorage.setItem('wonderful-theme', theme);
     const root = document.documentElement;
-    const apply = () => { root.dataset.theme = theme; };
+    const { tone, themeKind } = resolveThemeAttributes(theme, customThemeVars(customTheme).tone);
+    const apply = () => {
+      root.dataset.theme = theme;
+      root.dataset.tone = tone;
+      root.dataset.themeKind = themeKind;
+    };
     // A view transition cross-fades a snapshot of the page, so it stays cheap on
     // large canvases; browsers without it (or reduced motion) switch instantly.
     if (themeAppliedRef.current && document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(apply);
@@ -1104,8 +1007,9 @@ function App() {
     const root = document.documentElement;
     const { vars, tone, grid } = customThemeVars(customTheme);
     Object.entries(vars).forEach(([key, value]) => root.style.setProperty(key, value));
-    root.dataset.tone = tone; root.dataset.customGrid = grid;
-  }, [customTheme]);
+    if (theme === 'custom') root.dataset.tone = tone;
+    root.dataset.customGrid = grid;
+  }, [customTheme, theme]);
   useEffect(() => localStorage.setItem('wonderful-action-runner', actionRunner), [actionRunner]);
   useEffect(() => localStorage.setItem('wendaflow-enabled-agents', JSON.stringify(enabledAgents)), [enabledAgents]);
   useEffect(() => { try { localStorage.setItem('wendaflow-pi-run-resources', JSON.stringify(piResources_run)); } catch {} }, [piResources_run]);
@@ -1125,77 +1029,639 @@ function App() {
       .then((response) => response.json()).then((result) => { if (!stale && Array.isArray(result.levels)) setPiLevels(result); }).catch(() => {});
     return () => { stale = true; };
   }, [piPanelOpen, piSelection?.provider, piSelection?.model]);
-  // On a phone a card that lands off-screen is simply lost, so bring new content into view.
+  // Pin the phone viewport directly to VisualViewport via rAF CSS vars (zero per-frame React churn)
+  // so iOS Safari keyboard animations never fight `100dvh` / `offsetTop` and jump.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const root = document.documentElement;
+    let raf = 0;
+    const apply = () => {
+      raf = 0;
+      const isPhone = window.innerWidth <= 700;
+      if (!isPhone) {
+        root.style.removeProperty('--vvw');
+        root.style.removeProperty('--vvh');
+        root.style.removeProperty('--vv-top');
+        root.style.removeProperty('--vv-left');
+        root.style.removeProperty('--kb-inset');
+        if (kbOpenRef.current) {
+          kbOpenRef.current = false;
+          setKbOpen(false);
+          setKbInset(0);
+        }
+        return;
+      }
+      const layout = computeVisualViewportLayout(window.innerWidth, window.innerHeight, vv, kbOpenRef.current);
+      root.style.setProperty('--vvw', `${layout.width}px`);
+      root.style.setProperty('--vvh', `${layout.height}px`);
+      root.style.setProperty('--vv-top', `${layout.offsetTop}px`);
+      root.style.setProperty('--vv-left', `${layout.offsetLeft}px`);
+      root.style.setProperty('--kb-inset', `${layout.keyboardHeight}px`);
+      if (layout.keyboardOpen !== kbOpenRef.current) {
+        kbOpenRef.current = layout.keyboardOpen;
+        setKbOpen(layout.keyboardOpen);
+        setKbInset(layout.keyboardHeight);
+      }
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+      if (canvasRef.current && (canvasRef.current.scrollTop !== 0 || canvasRef.current.scrollLeft !== 0)) {
+        canvasRef.current.scrollTop = 0;
+        canvasRef.current.scrollLeft = 0;
+      }
+    };
+    const schedule = () => {
+      if (!raf) raf = window.requestAnimationFrame(apply);
+    };
+    const onFocusShift = () => {
+      schedule();
+      window.setTimeout(schedule, 120);
+      window.setTimeout(schedule, 320);
+    };
+    apply();
+    vv?.addEventListener('resize', schedule);
+    vv?.addEventListener('scroll', schedule);
+    window.addEventListener('resize', schedule);
+    window.addEventListener('focusin', onFocusShift, true);
+    window.addEventListener('focusout', onFocusShift, true);
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      vv?.removeEventListener('resize', schedule);
+      vv?.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('focusin', onFocusShift, true);
+      window.removeEventListener('focusout', onFocusShift, true);
+    };
+  }, []);
+
+  // On a phone, keep canvases readable: fit small canvases whole, or focus the active/newest
+  // card at a comfortable reading scale instead of shrinking large graphs into tiny specks.
+  function focusPhoneCanvas(preferredId = null) {
+    if (!visibleNodes.length || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const liveSizes = nodeSizesRef.current.size ? nodeSizesRef.current : nodeSizes;
+    const next = computeMobileFocusViewport(visibleNodes, liveSizes, rect, {
+      preferredId: preferredId || selectedId,
+      topInset: 64,
+      bottomInset: 96,
+    });
+    if (!next) return;
+    targetViewportRef.current = next;
+    if (!zoomFrameRef.current) zoomFrameRef.current = requestAnimationFrame(animateViewport);
+  }
+  function closeTransientPopovers({ keep = '' } = {}) {
+    if (keep !== 'tools') { setToolsOpen(false); setExportMenuOpen(false); }
+    if (keep !== 'notifications') setNotificationsOpen(false);
+    if (keep !== 'context') setContextMenu(null);
+    setParallelMenuOpen(false);
+    setChatOptionsOpen(false);
+    setActionOptionsOpen(false);
+  }
   const fitViewRef = useRef(null);
   fitViewRef.current = fitView;
-  const lastFittedCountRef = useRef({ canvas: null, count: 0 });
+  const focusPhoneRef = useRef(null);
+  focusPhoneRef.current = focusPhoneCanvas;
+  const lastFittedCountRef = useRef({ canvas: null, count: 0, ids: new Set() });
   useEffect(() => {
     if (!window.matchMedia?.('(max-width: 700px)').matches) return undefined;
     const last = lastFittedCountRef.current;
     const grew = last.canvas === activeCanvasId && nodes.length > last.count;
     const opened = last.canvas !== activeCanvasId && nodes.length > 0;
-    lastFittedCountRef.current = { canvas: activeCanvasId, count: nodes.length };
+    let addedId = null;
+    if (grew) {
+      for (let i = nodes.length - 1; i >= 0; i -= 1) {
+        if (!last.ids.has(nodes[i].id)) { addedId = nodes[i].id; break; }
+      }
+    }
+    lastFittedCountRef.current = { canvas: activeCanvasId, count: nodes.length, ids: new Set(nodes.map((n) => n.id)) };
     if (!grew && !opened) return undefined;
-    const timer = window.setTimeout(() => fitViewRef.current?.(), 160);
+    const timer = window.setTimeout(() => focusPhoneRef.current?.(addedId), 160);
     return () => window.clearTimeout(timer);
   }, [nodes.length, activeCanvasId]);
-  const pinchApiRef = useRef(null);
-  pinchApiRef.current = { commitViewport, stopZoomAnimation, cancelCanvasGesture };
+  const touchEngineRef = useRef(null);
+  touchEngineRef.current = {
+    commitViewport,
+    stopZoomAnimation,
+    cancelCanvasGesture,
+    startPanInertia,
+    clearLongPress,
+    startTouchLongPress,
+    selectNode,
+    clearSelection,
+    closeRootComposer,
+    closeBranch,
+    dismissContextMenu,
+    closeRelationEditor,
+    saveNodeEdit,
+    saveQuickIdea,
+    blurTopbarFocus,
+    canTapNode: (id) => nodes.find((item) => item.id === id) || null,
+    isNodeSelected: (id) => selectedIds.has(id),
+    resolveLockedOwner: (id) => (typeof outermostLockedGroupFor === 'function' ? outermostLockedGroupFor(id, nodes, nodeSizes) : null),
+    hasEditingNode: () => Boolean(editingNode),
+    hasQuickEditor: () => Boolean(quickThought && quickEditor),
+    hasContextMenu: () => Boolean(contextMenu),
+    hasEditingRelation: () => Boolean(editingRelation),
+    clearLineSelection: () => {
+      if (lineSelectionMenu || selectedConnections.length) {
+        setSelectedConnections([]);
+        setLineSelectionMenu(null);
+      }
+    },
+    isMobileSelectMode: () => mobileSelectModeRef.current,
+    toggleSelectNode: (id) => {
+      if (!id) return;
+      selectNode(id, { additive: true });
+      setInspectorOpen(false);
+    },
+    openBlankCanvasMenu: (clientX, clientY) => {
+      closeTransientPopovers({ keep: 'context' });
+      setContextMenuClosing(false);
+      setContextMenu({
+        kind: 'canvas',
+        x: clientX,
+        y: clientY,
+        point: clientWorld({ clientX, clientY }),
+        openedAt: Date.now(),
+      });
+    },
+    beginTouchMarquee: (rect, x, y) => {
+      marqueeRectRef.current = rect;
+      marqueeLiveRef.current = { x, y };
+      marqueeHitsRef.current = '';
+      const nextMarquee = {
+        startX: x,
+        startY: y,
+        x,
+        y,
+        bounds: quickThought ? marqueeBounds(worldRef.current, rect) : undefined,
+        allCards: quickThought ? true : undefined,
+        base: [...selectedIds],
+        mode: 'replace',
+      };
+      marqueeRef.current = nextMarquee;
+      startMarqueePreview(selectedIds);
+      setMarquee(nextMarquee);
+      setSelectedConnections([]);
+      setLineSelectionMenu(null);
+      setContextMenu(null);
+    },
+    updateTouchMarquee: (x, y) => {
+      marqueeLiveRef.current = { x, y };
+      if (!marqueeFrameRef.current) marqueeFrameRef.current = window.requestAnimationFrame(runMarqueeFrame);
+    },
+    cancelTouchMarquee: () => {
+      if (marqueeFrameRef.current) {
+        window.cancelAnimationFrame(marqueeFrameRef.current);
+        marqueeFrameRef.current = 0;
+      }
+      marqueeRectRef.current = null;
+      marqueeLiveRef.current = null;
+      if (marqueePreviewRef.current) {
+        applyMarqueeDomSelection(marqueePreviewRef.current, selectedIds, multiCountElRef.current);
+        marqueePreviewRef.current = null;
+      }
+      marqueeRef.current = null;
+      setMarquee(null);
+    },
+    finishTouchMarquee: (x, y) => {
+      if (marqueeFrameRef.current) {
+        window.cancelAnimationFrame(marqueeFrameRef.current);
+        marqueeFrameRef.current = 0;
+      }
+      const active = marqueeRef.current;
+      marqueeRectRef.current = null;
+      marqueeLiveRef.current = null;
+      marqueeRef.current = null;
+      setMarquee(null);
+      if (!active) return;
+      const finalMarquee = { ...active, x, y };
+      const syncPreview = (finalSet) => {
+        if (marqueePreviewRef.current) {
+          applyMarqueeDomSelection(marqueePreviewRef.current, finalSet, multiCountElRef.current);
+          marqueePreviewRef.current = null;
+        }
+      };
+      if (quickThought) {
+        const hits = [...combineSelection(finalMarquee.base, completeThoughtMarquee(visibleNodes, nodeSizes, viewportRef.current, finalMarquee), finalMarquee.mode)];
+        const finalSet = new Set(hits);
+        syncPreview(finalSet);
+        if (!hits.length) clearSelection();
+        else { setSelectedIds(finalSet); setSelectedId(hits.at(-1)); setInspectorOpen(false); }
+        return;
+      }
+      const left = Math.min(finalMarquee.startX, finalMarquee.x);
+      const right = Math.max(finalMarquee.startX, finalMarquee.x);
+      const top = Math.min(finalMarquee.startY, finalMarquee.y);
+      const bottom = Math.max(finalMarquee.startY, finalMarquee.y);
+      const nodeHits = visibleNodes.filter((node) => {
+        const box = visualGroupRect(node, nodeSizes);
+        const nodeLeft = viewportRef.current.x + box.x * viewportRef.current.zoom;
+        const nodeTop = viewportRef.current.y + box.y * viewportRef.current.zoom;
+        const rect = { left: nodeLeft, top: nodeTop, right: nodeLeft + box.width * viewportRef.current.zoom, bottom: nodeTop + box.height * viewportRef.current.zoom };
+        return marqueeHitsScreenRect(node, rect, finalMarquee, viewportRef.current.zoom);
+      });
+      const hits = combineSelection(finalMarquee.base, nodeHits.map((n) => n.id), finalMarquee.mode);
+      syncPreview(hits);
+      setSelectedIds(hits);
+      setSelectedId([...hits].at(-1) || null);
+      setInspectorOpen(false);
+    },
+  };
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return undefined;
     const fingers = new Map();
     let pinch = null;
-    const at = (event) => { const rect = el.getBoundingClientRect(); return { x: event.clientX - rect.left, y: event.clientY - rect.top }; };
+    let pan = null;
+    let touchMarquee = null;
+    let blankLongPress = null;
+
+    const clearBlankLongPress = () => {
+      if (blankLongPress?.timer) window.clearTimeout(blankLongPress.timer);
+      blankLongPress = null;
+    };
+
+    const at = (event) => {
+      const rect = el.getBoundingClientRect();
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top, clientX: event.clientX, clientY: event.clientY };
+    };
+
+    const startNativeMarquee = (pointerId, clientX, clientY, { tapToggleId = null, fromLongPress = false } = {}) => {
+      const rect = el.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      touchEngineRef.current?.beginTouchMarquee?.(rect, x, y);
+      touchMarquee = { pointerId, startX: clientX, startY: clientY, rect, moved: false, tapToggleId, fromLongPress };
+    };
+
+    const startNativePan = (pointerId, clientX, clientY, { tapNodeId = null, moved = false } = {}) => {
+      const current = viewportRef.current;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      cameraGestureRef.current = true;
+      if (moved) el.classList.add('panning');
+      pan = {
+        pointerId,
+        startX: clientX,
+        startY: clientY,
+        x: current.x,
+        y: current.y,
+        moved,
+        tapNodeId,
+        lastX: clientX,
+        lastY: clientY,
+        lastT: now,
+        vx: 0,
+        vy: 0,
+      };
+    };
+
+    const clearAllTouches = () => {
+      fingers.clear();
+      clearBlankLongPress();
+      const api = touchEngineRef.current;
+      api?.clearLongPress?.();
+      if (touchMarquee) {
+        touchMarquee = null;
+        api?.cancelTouchMarquee?.();
+      }
+      if (pan) {
+        panFramesRef.current?.flush();
+        pan = null;
+        cameraGestureRef.current = false;
+        el.classList.remove('panning');
+        targetViewportRef.current = viewportRef.current;
+        api?.commitViewport?.(viewportRef.current, true);
+      }
+      if (pinch) {
+        pinch = null;
+        cameraGestureRef.current = false;
+        el.classList.remove('panning');
+        targetViewportRef.current = viewportRef.current;
+        api?.commitViewport?.(viewportRef.current, true);
+      }
+    };
+
     const down = (event) => {
       if (event.pointerType !== 'touch') return;
+      const target = event.target instanceof Element ? event.target : null;
+      // Leave composers, editors, buttons, links, resize/fork handles, and group toolbars completely alone.
+      if (target?.closest('.composer, .inline-node-editor, .quick-thought-editor, .group-toolbar, .group-resize-handle, .resize-handle, .fork-button, .relation-handle, .collapse-button, .multi-selection-bar, .line-selection-menu, .mobile-dock, .mobile-select-banner, button, a, input, textarea, select, label')) {
+        return;
+      }
+
+      const api = touchEngineRef.current;
+      // A primary touch pointerdown means no previous touch contact is still active;
+      // wipe any stale entry that an OS gesture or overlay may have swallowed.
+      if (event.isPrimary) {
+        fingers.clear();
+        clearBlankLongPress();
+        pinch = null;
+        if (touchMarquee) {
+          touchMarquee = null;
+          api.cancelTouchMarquee();
+        }
+        if (pan) {
+          panFramesRef.current?.clear();
+          pan = null;
+          el.classList.remove('panning');
+        }
+      }
+
       fingers.set(event.pointerId, at(event));
-      if (fingers.size < 2) return;
-      event.stopPropagation(); // the second finger belongs to the pinch, not to what is under it
-      if (pinch) return;
-      const api = pinchApiRef.current;
-      api.stopZoomAnimation();
-      api.cancelCanvasGesture();
-      const ids = [...fingers.keys()].slice(0, 2);
-      pinch = { ids, start: { a: fingers.get(ids[0]), b: fingers.get(ids[1]) }, base: { ...viewportRef.current } };
-      cameraGestureRef.current = true;
-    };
-    const move = (event) => {
-      if (event.pointerType !== 'touch' || !fingers.has(event.pointerId)) return;
-      fingers.set(event.pointerId, at(event));
-      if (!pinch) return;
+
+      // 2+ fingers -> enter pinch-to-zoom immediately.
+      if (fingers.size >= 2) {
+        event.stopPropagation();
+        clearBlankLongPress();
+        if (pinch) return;
+        api.clearLongPress();
+        api.stopZoomAnimation();
+        if (touchMarquee) {
+          touchMarquee = null;
+          api.cancelTouchMarquee();
+        }
+        if (pan) {
+          panFramesRef.current?.flush();
+          pan = null;
+          el.classList.remove('panning');
+        }
+        api.cancelCanvasGesture();
+        const ids = [...fingers.keys()].slice(0, 2);
+        pinch = { ids, start: { a: fingers.get(ids[0]), b: fingers.get(ids[1]) }, base: { ...viewportRef.current } };
+        cameraGestureRef.current = true;
+        return;
+      }
+
+      // Single-finger touch in explicit mobile Box-Select mode: drag anywhere to marquee, tap card to toggle!
+      const nodeEl = target?.closest('.node[data-node-id]');
+      if (api.isMobileSelectMode()) {
+        event.stopPropagation();
+        api.stopZoomAnimation();
+        if (api.hasContextMenu()) api.dismissContextMenu();
+        api.blurTopbarFocus();
+        let tapToggleId = null;
+        if (nodeEl) {
+          const rawId = nodeEl.dataset.nodeId;
+          const lockedOwner = api.resolveLockedOwner(rawId);
+          tapToggleId = lockedOwner ? lockedOwner.id : rawId;
+        }
+        startNativeMarquee(event.pointerId, event.clientX, event.clientY, { tapToggleId });
+        return;
+      }
+
+      // Single-finger touch: decide whether to pan canvas or let an already-selected card drag.
+      if (nodeEl) {
+        const rawId = nodeEl.dataset.nodeId;
+        const rawNode = api.canTapNode(rawId);
+        if (!rawNode) return;
+        const lockedOwner = api.resolveLockedOwner(rawNode.id);
+        const targetNode = lockedOwner || rawNode;
+        const panInsteadOfDrag = shouldTouchPanFromCard({
+          isSelected: api.isNodeSelected(targetNode.id),
+          isGroup: isGroupNode(targetNode),
+          inMarkdown: Boolean(target?.closest('.markdown-content')),
+          inGroupHeader: Boolean(target?.closest('.group-header')),
+        });
+        if (!panInsteadOfDrag) {
+          // Selected card header/pill drag: let beginNodeDrag handle moving the card.
+          return;
+        }
+        // Unselected card / markdown body / group interior: pan canvas smoothly on drag,
+        // select on short tap, and open compact floating popover on 460ms hold.
+        event.stopPropagation();
+        api.stopZoomAnimation();
+        if (api.hasContextMenu()) api.dismissContextMenu();
+        if (api.hasEditingRelation()) api.closeRelationEditor();
+        api.clearLineSelection();
+        api.blurTopbarFocus();
+        dragStartedRef.current = false;
+        api.startTouchLongPress(event, targetNode);
+        startNativePan(event.pointerId, event.clientX, event.clientY, { tapNodeId: targetNode.id });
+        return;
+      }
+
+      // Blank canvas touch: pan smoothly immediately, AND holding still for 380ms morphs into
+      // live box-selection (drag to marquee, or release for compact blank-canvas menu).
+      if (api.hasEditingNode() && api.saveNodeEdit() === false) return;
+      if (api.hasQuickEditor()) api.saveQuickIdea();
       event.stopPropagation();
-      const [a, b] = pinch.ids.map((id) => fingers.get(id));
-      if (!a || !b) return;
-      const next = pinchViewport(pinch.base, pinch.start, { a, b });
-      targetViewportRef.current = next;
-      pinchApiRef.current.commitViewport(next, false);
+      api.stopZoomAnimation();
+      if (api.hasContextMenu()) api.dismissContextMenu();
+      if (api.hasEditingRelation()) api.closeRelationEditor();
+      api.clearLineSelection();
+      api.blurTopbarFocus();
+      startNativePan(event.pointerId, event.clientX, event.clientY, { tapNodeId: null });
+      const lpPointerId = event.pointerId;
+      const lpStartX = event.clientX;
+      const lpStartY = event.clientY;
+      blankLongPress = {
+        pointerId: lpPointerId,
+        startX: lpStartX,
+        startY: lpStartY,
+        timer: window.setTimeout(() => {
+          if (!blankLongPress || blankLongPress.pointerId !== lpPointerId) return;
+          blankLongPress = null;
+          if (!pan || pan.pointerId !== lpPointerId || pan.moved) return;
+          panFramesRef.current?.clear();
+          pan = null;
+          cameraGestureRef.current = false;
+          el.classList.remove('panning');
+          try { navigator.vibrate?.(14); } catch {}
+          startNativeMarquee(lpPointerId, lpStartX, lpStartY, { fromLongPress: true });
+        }, 380),
+      };
     };
+
+    const move = (event) => {
+      if (event.pointerType !== 'touch') return;
+      if (fingers.has(event.pointerId)) fingers.set(event.pointerId, at(event));
+
+      if (blankLongPress && event.pointerId === blankLongPress.pointerId) {
+        if (Math.hypot(event.clientX - blankLongPress.startX, event.clientY - blankLongPress.startY) > 8) {
+          clearBlankLongPress();
+        }
+      }
+
+      if (pinch) {
+        if (!pinch.ids.includes(event.pointerId)) return;
+        event.stopPropagation();
+        const [a, b] = pinch.ids.map((id) => fingers.get(id));
+        if (!a || !b) return;
+        const next = pinchViewport(pinch.base, pinch.start, { a, b });
+        targetViewportRef.current = next;
+        touchEngineRef.current.commitViewport(next, false);
+        return;
+      }
+
+      if (touchMarquee && event.pointerId === touchMarquee.pointerId) {
+        event.stopPropagation();
+        if (!touchMarquee.moved && Math.hypot(event.clientX - touchMarquee.startX, event.clientY - touchMarquee.startY) > 8) {
+          touchMarquee.moved = true;
+        }
+        touchEngineRef.current?.updateTouchMarquee?.(
+          event.clientX - touchMarquee.rect.left,
+          event.clientY - touchMarquee.rect.top,
+        );
+        return;
+      }
+
+      if (pan && event.pointerId === pan.pointerId) {
+        event.stopPropagation();
+        const dx = event.clientX - pan.startX;
+        const dy = event.clientY - pan.startY;
+        if (!pan.moved && Math.hypot(dx, dy) > 6) {
+          pan.moved = true;
+          clearBlankLongPress();
+          touchEngineRef.current.clearLongPress();
+          el.classList.add('panning');
+        }
+        updatePanVelocity(pan, event.clientX, event.clientY, typeof performance !== 'undefined' ? performance.now() : Date.now());
+        if (pan.moved) {
+          const nextViewport = { ...viewportRef.current, x: pan.x + dx, y: pan.y + dy };
+          targetViewportRef.current = nextViewport;
+          panFramesRef.current.enqueue(nextViewport);
+        }
+      }
+    };
+
     const up = (event) => {
       if (event.pointerType !== 'touch') return;
-      fingers.delete(event.pointerId);
-      if (!pinch || !pinch.ids.includes(event.pointerId)) return;
-      event.stopPropagation();
-      pinch = null;
-      cameraGestureRef.current = false;
-      targetViewportRef.current = viewportRef.current;
-      pinchApiRef.current.commitViewport(viewportRef.current, true);
+      const hadFinger = fingers.delete(event.pointerId);
+      const api = touchEngineRef.current;
+      if (blankLongPress && event.pointerId === blankLongPress.pointerId) clearBlankLongPress();
+
+      if (touchMarquee && event.pointerId === touchMarquee.pointerId) {
+        event.stopPropagation();
+        const done = touchMarquee;
+        touchMarquee = null;
+        if (event.type === 'pointercancel') {
+          api.cancelTouchMarquee();
+          return;
+        }
+        if (!done.moved) {
+          api.cancelTouchMarquee();
+          if (done.fromLongPress) api.openBlankCanvasMenu(done.startX, done.startY);
+          else if (done.tapToggleId) api.toggleSelectNode(done.tapToggleId);
+          else api.clearSelection();
+          return;
+        }
+        api.finishTouchMarquee(event.clientX - done.rect.left, event.clientY - done.rect.top);
+        return;
+      }
+
+      if (pinch && pinch.ids.includes(event.pointerId)) {
+        event.stopPropagation();
+        pinch = null;
+        cameraGestureRef.current = false;
+        targetViewportRef.current = viewportRef.current;
+        if (fingers.size === 1) {
+          const [[remId, remPt]] = [...fingers.entries()];
+          api.commitViewport(viewportRef.current, false);
+          startNativePan(remId, remPt.clientX, remPt.clientY, { moved: true });
+        } else {
+          api.commitViewport(viewportRef.current, true);
+        }
+        return;
+      }
+
+      if (pan && event.pointerId === pan.pointerId) {
+        event.stopPropagation();
+        const finished = pan;
+        pan = null;
+        api.clearLongPress();
+        if (event.type === 'pointerup' && finished.moved) {
+          panFramesRef.current.enqueue({
+            ...viewportRef.current,
+            x: finished.x + (event.clientX - finished.startX),
+            y: finished.y + (event.clientY - finished.startY),
+          });
+        }
+        panFramesRef.current.flush();
+        cameraGestureRef.current = false;
+        el.classList.remove('panning');
+        targetViewportRef.current = viewportRef.current;
+
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const shouldGlide =
+          event.type === 'pointerup' &&
+          finished.moved &&
+          (now - (finished.lastT || 0) < 95) &&
+          Math.hypot(finished.vx || 0, finished.vy || 0) > 0.14;
+
+        if (shouldGlide) {
+          api.startPanInertia({ vx: finished.vx, vy: finished.vy });
+        } else if (finished.moved) {
+          api.commitViewport(viewportRef.current, true);
+        } else if (event.type === 'pointerup') {
+          if (finished.tapNodeId) {
+            api.selectNode(finished.tapNodeId);
+            api.closeBranch();
+          } else {
+            api.clearSelection();
+            api.closeRootComposer();
+          }
+        }
+        return;
+      }
+
+      if (!hadFinger) return;
     };
+
+    const onLongPressFired = () => {
+      if (pan) {
+        panFramesRef.current?.clear();
+        pan = null;
+        cameraGestureRef.current = false;
+        el.classList.remove('panning');
+      }
+    };
+    const onVisChange = () => { if (document.hidden) clearAllTouches(); };
+    // Prevent mobile Safari / WebView / Chrome pull-to-refresh or rubber-banding from
+    // cancelling active touch pans anywhere over the canvas surface.
+    const onTouchMove = (event) => {
+      if (event.cancelable && !event.target?.closest?.('.composer, .inline-node-editor, .quick-thought-editor, input, textarea, select')) {
+        event.preventDefault();
+      }
+    };
+    const onGesture = (event) => {
+      if (event.cancelable && !event.target?.closest?.('.composer, .inline-node-editor, .quick-thought-editor')) {
+        event.preventDefault();
+      }
+    };
+
     el.addEventListener('pointerdown', down, true);
-    el.addEventListener('pointermove', move, true);
-    el.addEventListener('pointerup', up, true);
-    el.addEventListener('pointercancel', up, true);
+    el.addEventListener('wf-longpress-open', onLongPressFired);
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('gesturestart', onGesture, { passive: false });
+    el.addEventListener('gesturechange', onGesture, { passive: false });
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('blur', clearAllTouches);
+    document.addEventListener('visibilitychange', onVisChange);
     return () => {
       el.removeEventListener('pointerdown', down, true);
-      el.removeEventListener('pointermove', move, true);
-      el.removeEventListener('pointerup', up, true);
-      el.removeEventListener('pointercancel', up, true);
+      el.removeEventListener('wf-longpress-open', onLongPressFired);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('gesturestart', onGesture);
+      el.removeEventListener('gesturechange', onGesture);
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('blur', clearAllTouches);
+      document.removeEventListener('visibilitychange', onVisChange);
     };
   }, [activeCanvasId]);
   // The phone's "more" menu closes when you tap anywhere else.
   useEffect(() => {
     if (!toolsOpen) return undefined;
-    const outside = (event) => { if (!event.target.closest?.('.topbar-tools, .more-button')) setToolsOpen(false); };
+    const outside = (event) => {
+      if (!event.target.closest?.('.topbar-tools, .mobile-more-menu, .more-button')) {
+        setToolsOpen(false);
+        setExportMenuOpen(false);
+      }
+    };
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [toolsOpen]);
@@ -1407,6 +1873,7 @@ function App() {
     resizeFramesRef.current?.clear();
     relationFramesRef.current?.clear();
     if (zoomFrameRef.current) cancelAnimationFrame(zoomFrameRef.current);
+    if (inertiaFrameRef.current) cancelAnimationFrame(inertiaFrameRef.current);
     if (connectionFrameRef.current) cancelAnimationFrame(connectionFrameRef.current);
     if (canvasTransitionTimerRef.current) clearTimeout(canvasTransitionTimerRef.current);
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
@@ -1938,8 +2405,42 @@ function App() {
     }
   }
 
+  function stopPanInertia() {
+    if (inertiaFrameRef.current) cancelAnimationFrame(inertiaFrameRef.current);
+    inertiaFrameRef.current = null;
+    inertiaTimeRef.current = null;
+    inertiaVelRef.current = null;
+  }
+
+  function startPanInertia(velocity) {
+    stopPanInertia();
+    inertiaVelRef.current = { vx: velocity.vx, vy: velocity.vy };
+    inertiaTimeRef.current = null;
+    const tick = (timestamp) => {
+      const vel = inertiaVelRef.current;
+      if (!vel) return;
+      const elapsed = inertiaTimeRef.current == null ? 1000 / 60 : timestamp - inertiaTimeRef.current;
+      inertiaTimeRef.current = timestamp;
+      const out = stepPanInertia(viewportRef.current, vel, elapsed);
+      targetViewportRef.current = out.viewport;
+      if (out.settled) {
+        inertiaFrameRef.current = null;
+        inertiaTimeRef.current = null;
+        inertiaVelRef.current = null;
+        commitViewport(out.viewport, true);
+        return;
+      }
+      inertiaVelRef.current = out.velocity;
+      commitViewport(out.viewport, false);
+      inertiaFrameRef.current = requestAnimationFrame(tick);
+    };
+    inertiaFrameRef.current = requestAnimationFrame(tick);
+  }
+
   function stopZoomAnimation() {
+    stopPanInertia();
     if (zoomFrameRef.current) cancelAnimationFrame(zoomFrameRef.current);
+    if (inertiaFrameRef.current) cancelAnimationFrame(inertiaFrameRef.current);
     zoomFrameRef.current = null;
     zoomTimeRef.current=null;wheelRectRef.current=null;
     viewportAnimatingRef.current = false;
@@ -2033,6 +2534,53 @@ function App() {
     setContextMenuClosing(false);setContextMenu({kind:'quick',ids:[...ids],x:event.clientX,y:event.clientY,point:clientWorld(event),openedAt:Date.now()});
   }
 
+  function clearLongPress() {
+    if (longPressRef.current?.timer) window.clearTimeout(longPressRef.current.timer);
+    longPressRef.current = null;
+  }
+
+  function startTouchLongPress(event, node) {
+    if (event.pointerType !== 'touch') return;
+    clearLongPress();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const pointerId = event.pointerId;
+    const nodeId = node.id;
+    const timer = window.setTimeout(() => {
+      if (!longPressRef.current || longPressRef.current.pointerId !== pointerId || dragStartedRef.current) return;
+      longPressRef.current = null;
+      dragFramesRef.current?.clear();
+      setDragging(null);
+      canvasRef.current?.dispatchEvent(new CustomEvent('wf-longpress-open'));
+      if (panInputRef.current) {
+        panFramesRef.current?.clear();
+        panInputRef.current = null;
+        cameraGestureRef.current = false;
+        canvasRef.current?.classList.remove('panning');
+      }
+      endHistory();
+      suppressContextMenuUntilRef.current = Date.now() + 450;
+      suppressCardClickUntilRef.current = Date.now() + 450;
+      try { navigator.vibrate?.(12); } catch {}
+      closeTransientPopovers({ keep: 'context' });
+      if (quickThought) {
+        openQuickMenu({ clientX: startX, clientY: startY }, nodeId);
+        return;
+      }
+      const nextMenu = resolveContextMenuOpen(nodeId, selectedIds);
+      if (nextMenu.keepSelection) {
+        setSelectedId(nodeId);
+        setSelectedConnections([]);
+        setLineSelectionMenu(null);
+      } else {
+        selectNode(nodeId);
+      }
+      setContextMenuClosing(false);
+      setContextMenu({ kind: 'node', nodeId, ids: nextMenu.ids, x: startX, y: startY, openedAt: Date.now() });
+    }, LONG_PRESS_MS);
+    longPressRef.current = { timer, pointerId, startX, startY, nodeId };
+  }
+
   function beginNodeDrag(event, node) {
     if(zoomFrameRef.current){stopZoomAnimation();commitViewport(viewportRef.current,true);}
     if(quickThought && event.button===2 && !event.target.closest('input,textarea,select')) {
@@ -2045,9 +2593,25 @@ function App() {
     }
     if(event.button===1 || (event.button===0&&quickSpace.current)) {beginPan(event,true);return;}
     if (event.button !== 0) return;
-    if (event.target.closest('.markdown-content, button, input, textarea, select, a')) return;
-    event.stopPropagation();
+    if (event.target.closest('button, input, textarea, select, a')) return;
     const lockedOwner = typeof outermostLockedGroupFor === 'function' ? outermostLockedGroupFor(node.id, nodes, nodeSizes) : null;
+    if (event.pointerType === 'touch') {
+      const targetNode = lockedOwner || node;
+      if (shouldTouchPanFromCard({
+        isSelected: selectedIds.has(targetNode.id),
+        isGroup: isGroupNode(targetNode),
+        inMarkdown: Boolean(event.target.closest('.markdown-content')),
+        inGroupHeader: Boolean(event.target.closest('.group-header')),
+      })) {
+        dragStartedRef.current = false;
+        startTouchLongPress(event, targetNode);
+        beginPan(event, true, { tapNodeId: targetNode.id });
+        return;
+      }
+    } else if (event.target.closest('.markdown-content')) {
+      return;
+    }
+    event.stopPropagation();
     if (lockedOwner) node = lockedOwner;
     setSelectedConnections([]);
     setLineSelectionMenu(null);
@@ -2079,6 +2643,8 @@ function App() {
     const positions = new Map(nodes.filter((item) => dragIds.includes(item.id)).map((item) => [item.id, { x: item.x, y: item.y }]));
     beginHistory();
     capturePointer(event.currentTarget,event.pointerId);
+    dragStartedRef.current = false;
+    startTouchLongPress(event, node);
     setDragging({ started:false, ids: dragIds, startX: event.clientX, startY: event.clientY, positions, autoFitOwners });
   }
 
@@ -2165,7 +2731,11 @@ function App() {
 
   // A second finger turns whatever the first one started (pan, card drag, marquee) into a pinch.
   function cancelCanvasGesture() {
+    clearLongPress();
+    stopPanInertia();
+    dragStartedRef.current = false;
     if (panInputRef.current) { panFramesRef.current.flush(); panInputRef.current = null; }
+    canvasRef.current?.classList.remove('panning');
     dragFramesRef.current?.clear(); resizeFramesRef.current?.clear(); relationFramesRef.current?.clear();
     if (marqueeFrameRef.current) { window.cancelAnimationFrame(marqueeFrameRef.current); marqueeFrameRef.current = 0; }
     if (marqueePreviewRef.current) { applyMarqueeDomSelection(marqueePreviewRef.current, selectedIds, multiCountElRef.current); marqueePreviewRef.current = null; }
@@ -2187,8 +2757,8 @@ function App() {
     };
   }
 
-  function beginPan(event,fromNode=false) {
-    if(zoomFrameRef.current){stopZoomAnimation();commitViewport(viewportRef.current,true);}
+  function beginPan(event, fromNode = false, options = null) {
+    if(zoomFrameRef.current || inertiaFrameRef.current){stopZoomAnimation();}
     if(editingNode && !event.target.closest('.inline-node-editor,.inspector,.ix') && saveNodeEdit()===false)return;
     if(quickThought&&quickEditor&&!event.target.closest('.quick-thought-editor')){saveQuickIdea();}
     if(!event.target.closest('button,textarea,input,select,.composer,.inspector,.ix,.inline-node-editor,.quick-thought-editor') && typeof blurTopbarFocus === 'function') blurTopbarFocus();
@@ -2226,15 +2796,31 @@ function App() {
       return;
     }
     if (!(event.button===1 || (event.button===0 && (quickSpace.current || !quickThought || event.pointerType==='touch'))) || (!fromNode&&event.target.closest('.node, button, textarea, input, select, .composer'))) return;
-    event.preventDefault();event.stopPropagation();capturePointer(event.currentTarget,event.pointerId);
+    event.preventDefault();event.stopPropagation();
+    capturePointer(canvasRef.current || event.currentTarget, event.pointerId);
     stopZoomAnimation();
     // The DOM transform can be ahead of React state during a wheel zoom.
     // Starting from the state snapshot made the first pan frame jump back,
     // then catch up. The ref is updated on every compositor commit.
     const current = viewportRef.current;
+    const isTouch = event.pointerType === 'touch';
     cameraGestureRef.current=true;
-    panInputRef.current={startX:event.clientX,startY:event.clientY,x:current.x,y:current.y,moved:false};
-    setPanning(true);
+    canvasRef.current?.classList.add('panning');
+    panInputRef.current={
+      startX:event.clientX,
+      startY:event.clientY,
+      x:current.x,
+      y:current.y,
+      moved:false,
+      pointerId:event.pointerId,
+      isTouch,
+      tapNodeId:options?.tapNodeId || null,
+      lastX:event.clientX,
+      lastY:event.clientY,
+      lastT:typeof performance !== 'undefined' ? performance.now() : Date.now(),
+      vx:0,
+      vy:0,
+    };
   }
 
   function finishQuickSlice(stroke) {
@@ -2283,6 +2869,11 @@ function App() {
     if (hits.length) { setSelectedConnections([]); setLineSelectionMenu(null); setInspectorOpen(!quickThought && inspectorPinnedRef.current); setInspectorClosing(false); }
   }
   function movePointer(event) {
+    if (typeof longPressRef !== 'undefined' && longPressRef.current && typeof shouldCancelLongPress === 'function') {
+      if (shouldCancelLongPress({ x: longPressRef.current.startX, y: longPressRef.current.startY }, { x: event.clientX, y: event.clientY })) {
+        clearLongPress();
+      }
+    }
     if(quickBlankClick.current){updateQuickSlice(event);return;}
     const activeRelationDrag = typeof relationDragRef !== 'undefined' ? relationDragRef.current : relationDrag;
     if (activeRelationDrag) {
@@ -2325,6 +2916,8 @@ function App() {
       if (!marqueeFrameRef.current) marqueeFrameRef.current = window.requestAnimationFrame(runMarqueeFrame);
     } else if (dragging) {
       if(!crossedDragThreshold(dragging,event))return;
+      if (typeof clearLongPress === 'function') clearLongPress();
+      if (typeof dragStartedRef !== 'undefined') dragStartedRef.current = true;
       if(!dragging.started)setDragging({...dragging,started:true});
       const dx = (event.clientX - dragging.startX) / viewportRef.current.zoom;
       const dy = (event.clientY - dragging.startY) / viewportRef.current.zoom;
@@ -2343,7 +2936,13 @@ function App() {
       }
     } else if (panInputRef.current) {
       const pan=panInputRef.current;
-      pan.moved ||= Math.hypot(event.clientX-pan.startX,event.clientY-pan.startY)>4;
+      if (pan.pointerId != null && event.pointerId != null && event.pointerId !== pan.pointerId) return;
+      const threshold = pan.isTouch ? 6 : 4;
+      pan.moved ||= Math.hypot(event.clientX-pan.startX,event.clientY-pan.startY)>threshold;
+      if (pan.moved && typeof clearLongPress === 'function') clearLongPress();
+      if (pan.isTouch && typeof updatePanVelocity === 'function') {
+        updatePanVelocity(pan, event.clientX, event.clientY, typeof performance !== 'undefined' ? performance.now() : Date.now());
+      }
       const nextViewport={...viewportRef.current,x:pan.x+event.clientX-pan.startX,y:pan.y+event.clientY-pan.startY};
       targetViewportRef.current=nextViewport;
       panFramesRef.current.enqueue(nextViewport);
@@ -2351,6 +2950,8 @@ function App() {
   }
 
   function endPointer(event) {
+    if (typeof clearLongPress === 'function') clearLongPress();
+    if (typeof dragStartedRef !== 'undefined') dragStartedRef.current = false;
     if (typeof dragFramesRef !== 'undefined') { if (event.type === 'pointerup') dragFramesRef.current?.flush(); else dragFramesRef.current?.clear(); }
     if (event.type === 'pointerup' && typeof dragging !== 'undefined' && dragging?.started && typeof refitAutoFitGroupsForDrop === 'function' && typeof nodeSizesRef !== 'undefined') {
       const movedIds = dragging.ids;
@@ -2394,15 +2995,32 @@ function App() {
     }
     if (panInputRef.current) {
       const pan=panInputRef.current;
+      if (pan.pointerId != null && event.pointerId != null && event.pointerId !== pan.pointerId) return;
       if(event.type==='pointerup'){
-        pan.moved ||= Math.hypot(event.clientX-pan.startX,event.clientY-pan.startY)>4;
+        const threshold = pan.isTouch ? 6 : 4;
+        pan.moved ||= Math.hypot(event.clientX-pan.startX,event.clientY-pan.startY)>threshold;
         panFramesRef.current.enqueue({...viewportRef.current,x:pan.x+event.clientX-pan.startX,y:pan.y+event.clientY-pan.startY});
       }
       panFramesRef.current.flush();panInputRef.current=null;
       cameraGestureRef.current=false;
+      if (typeof canvasRef !== 'undefined') canvasRef.current?.classList?.remove?.('panning');
       targetViewportRef.current = viewportRef.current;
-      commitViewport(viewportRef.current, true);
-      if (!pan.moved) { clearSelection(); closeRootComposer(); }
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const shouldGlide = event.type === 'pointerup' && pan.moved && pan.isTouch && typeof startPanInertia === 'function' && (now - (pan.lastT || 0) < 85) && Math.hypot(pan.vx || 0, pan.vy || 0) > 0.16;
+      if (shouldGlide) {
+        startPanInertia({ vx: pan.vx, vy: pan.vy });
+      } else {
+        commitViewport(viewportRef.current, true);
+      }
+      if (!pan.moved) {
+        if (pan.tapNodeId && typeof selectNode === 'function') {
+          selectNode(pan.tapNodeId);
+          if (typeof closeBranch === 'function') closeBranch();
+        } else {
+          clearSelection();
+          closeRootComposer();
+        }
+      }
     }
     if (marquee) {
       const selectionRect = cachedMarqueeRect || canvasRef.current.getBoundingClientRect();
@@ -2528,8 +3146,14 @@ function App() {
       const maxX = Math.max(...laidOut.map((node) => node.x + (groupUpdates.get(node.id)?.manualWidth || sizeFor(node).width)));
       const maxY = Math.max(...laidOut.map((node) => node.y + (groupUpdates.get(node.id)?.manualHeight || sizeFor(node).height)));
       const rect = canvasRef.current.getBoundingClientRect();
-      const zoom = Math.min(1.08, Math.max(.02, Math.min((rect.width - (selected && inspectorOpen && !quickThought ? 416 : 172)) / Math.max(1, maxX - minX), (rect.height - 160) / Math.max(1, maxY - minY))));
-      targetViewportRef.current = { x: 76 + (rect.width - 370 - (maxX - minX) * zoom) / 2 - minX * zoom, y: 90 + (rect.height - 130 - (maxY - minY) * zoom) / 2 - minY * zoom, zoom };
+      const compact = rect.width <= 700;
+      if (compact) {
+        const next = computeMobileFocusViewport(laidOut, new Map(laidOut.map((node) => [node.id, { width: groupUpdates.get(node.id)?.manualWidth || sizeFor(node).width, height: groupUpdates.get(node.id)?.manualHeight || sizeFor(node).height }])), rect, { preferredId: selectedId, topInset: 64, bottomInset: 138 });
+        if (next) targetViewportRef.current = next;
+      } else {
+        const zoom = Math.min(1.08, Math.max(.02, Math.min((rect.width - (selected && inspectorOpen && !quickThought ? 416 : 172)) / Math.max(1, maxX - minX), (rect.height - 160) / Math.max(1, maxY - minY))));
+        targetViewportRef.current = { x: 76 + (rect.width - 370 - (maxX - minX) * zoom) / 2 - minX * zoom, y: 90 + (rect.height - 130 - (maxY - minY) * zoom) / 2 - minY * zoom, zoom };
+      }
       if (!zoomFrameRef.current) zoomFrameRef.current = requestAnimationFrame(animateViewport);
     }
   }
@@ -2554,20 +3178,110 @@ function App() {
     const next=canvasesRef.current.map(c=>c.id===id?{...c,cloud,temporary:false,savedAt:c.savedAt||new Date().toISOString()}:c);
     localStorage.setItem(CANVAS_INDEX_KEY,JSON.stringify(durableCanvasIndex(next,activeCanvasIdRef.current,autosavePolicyRef.current,discardedCanvasIdsRef.current)));
     canvasesRef.current=next;setCanvases(next);enableCanvasAutosave(id);
+    if(!PUBLIC_WEB&&id===activeCanvasIdRef.current)void saveCanvasRef.current?.(true);
+  }
+  function detachCloudCanvas(docId,owner){
+    if(!docId||!owner)return;
+    const matches=canvasesRef.current.filter(c=>c.cloud?.owner===owner&&c.cloud?.id===docId);
+    if(!matches.length)return;
+    const activeDetached=matches.some(c=>c.id===activeCanvasIdRef.current);
+    const next=canvasesRef.current.map(c=>{
+      if(c.cloud?.owner===owner&&c.cloud?.id===docId){const{cloud:_removed,...rest}=c;return rest;}
+      return c;
+    });
+    localStorage.setItem(CANVAS_INDEX_KEY,JSON.stringify(durableCanvasIndex(next,activeCanvasIdRef.current,autosavePolicyRef.current,discardedCanvasIdsRef.current)));
+    canvasesRef.current=next;setCanvases(next);
+    if(!PUBLIC_WEB&&activeDetached)void saveCanvasRef.current?.(true);
+  }
+  async function collectCloudBatchTargets(){
+    const owner=cloudState.user?.id;
+    if(!owner)return [];
+    await persistCurrentCanvas().catch(()=>{});
+    let freshArchives=savedCanvases;
+    if(!PUBLIC_WEB){
+      try{
+        const response=await fetch(`${LOCAL_PROXY_URL}/canvases`);
+        const result=await response.json();
+        if(response.ok&&Array.isArray(result.canvases)){freshArchives=result.canvases;setSavedCanvases(result.canvases);}
+      }catch{}
+    }
+    const candidates=collectLocalCanvasesToUpload({canvases:canvasesRef.current,savedCanvases:freshArchives,workspaceCards:workspaceMetaRef.current.cards,activeCanvasId:activeCanvasIdRef.current,activeNodeCount:currentNodes().length,userId:owner,publicWeb:PUBLIC_WEB});
+    return candidates.map(item=>{
+      if(item.source==='browser'){
+        let cachedState=null;
+        return {
+          id:item.id,name:item.name,
+          readState:async()=>{
+            const state=await cloudSnapshot(item.id,false);
+            cachedState=state;
+            const live=canvasesRef.current.find(c=>c.id===item.id);
+            return {name:live?.name||item.name,state};
+          },
+          onLinked:async(cloudMeta)=>{
+            attachCloudCanvas(item.id,cloudMeta);
+            if(!PUBLIC_WEB&&item.id!==activeCanvasIdRef.current&&cachedState){
+              const live=canvasesRef.current.find(c=>c.id===item.id)||{id:item.id,name:item.name};
+              await fetch(`${LOCAL_PROXY_URL}/canvases/save`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({format:'branchspace-wdf',version:1,canvas:{...live,cloud:cloudMeta,temporary:false},nodes:cachedState.nodes||[],selectedId:cachedState.selectedId||null,collapsedIds:cachedState.collapsedIds||[],viewport:cachedState.viewport||{x:20,y:20,zoom:.9}})}).catch(()=>{});
+            }
+          },
+        };
+      }
+      let rawFile=null;
+      return {
+        id:item.id,name:item.name,
+        readState:async()=>{
+          const response=await fetch(`${LOCAL_PROXY_URL}/canvases/open?id=${encodeURIComponent(item.id)}`);
+          const data=await response.json();
+          if(!response.ok)throw new Error(data.error||say('无法读取本地存档','Could not read local archive'));
+          if(data?.canvas?.cloud)return {name:data.canvas.name||item.name,state:{nodes:[]}};
+          rawFile=data;
+          const payload=normalizeWdf(data);
+          return {name:payload.canvas?.name||item.name,state:{nodes:payload.nodes||[],selectedId:payload.selectedId||null,collapsedIds:payload.collapsedIds||[],viewport:payload.viewport||{x:20,y:20,zoom:.9}}};
+        },
+        onLinked:async(cloudMeta)=>{
+          if(!rawFile)return;
+          const payload={...rawFile,format:'branchspace-wdf',version:1,canvas:{...(rawFile.canvas||{}),id:item.id,name:rawFile.canvas?.name||item.name,cloud:cloudMeta,temporary:false},...(rawFile.agentRevision!=null?{agentRev:rawFile.agentRevision}:{})};
+          await fetch(`${LOCAL_PROXY_URL}/canvases/save`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
+        },
+      };
+    });
   }
   async function openCloudCanvas(document,owner){
-    if(document.deleted)throw Error('请先从历史版本恢复此画布');
+    if(document.deleted)throw Error(say('请先从历史版本恢复此画布','Restore this canvas from version history first'));
     const state=normalizeWdf({...document.state,format:'branchspace-wdf'});
     await persistCurrentCanvas();
-    const id=`cloud-${owner}-${document.id}`,now=new Date().toISOString();
-    await writeCanvasState(id,state);canvasDraftsRef.current.set(id,state);discardedCanvasIdsRef.current.delete(id);
-    const canvas={id,name:document.name,createdAt:now,updatedAt:document.updated,temporary:false,savedAt:now,cloud:{owner,id:document.id,revision:document.revision}};
+    const existing=canvasesRef.current.find(c=>c.cloud?.owner===owner&&c.cloud?.id===document.id);
+    const id=existing?existing.id:`cloud-${owner}-${document.id}`,now=new Date().toISOString();
+    const canvasRect=canvasRef.current?.getBoundingClientRect?.()||null;
+    const framedViewport=computeCrossScreenViewport(state.nodes,new Map(),state.viewport,canvasRect,{preferredId:state.selectedId||state.nodes[0]?.id||null,topInset:64,bottomInset:96});
+    const displayState=framedViewport?{...state,viewport:framedViewport}:state;
+    await writeCanvasState(id,displayState);canvasDraftsRef.current.set(id,displayState);discardedCanvasIdsRef.current.delete(id);
+    const canvas={...(existing||{}),id,name:document.name,createdAt:existing?.createdAt||now,updatedAt:document.updated,temporary:false,savedAt:now,cloud:{owner,id:document.id,revision:document.revision}};
     const next=[...canvasesRef.current.filter(c=>c.id!==id),canvas];
     localStorage.setItem(CANVAS_INDEX_KEY,JSON.stringify(durableCanvasIndex(next,id,autosavePolicyRef.current,discardedCanvasIdsRef.current)));
     canvasesRef.current=next;setCanvases(next);enableCanvasAutosave(id);
-    if(id===activeCanvasIdRef.current){replaceNodes(state.nodes,id);setSelectedId(state.selectedId||null);setSelectedIds(new Set());setCollapsedIds(new Set(state.collapsedIds||[]));targetViewportRef.current=state.viewport;commitViewport(state.viewport);setQuickEditor(null);setEditingNode(null);setCanvasMenuOpen(false);}
+    if(id===activeCanvasIdRef.current){replaceNodes(displayState.nodes,id);setSelectedId(displayState.selectedId||null);setSelectedIds(new Set(displayState.selectedId?[displayState.selectedId]:[]));setCollapsedIds(new Set(displayState.collapsedIds||[]));stopZoomAnimation();targetViewportRef.current=displayState.viewport;commitViewport(displayState.viewport);setQuickEditor(null);setEditingNode(null);setCanvasMenuOpen(false);}
     else await switchCanvas(id);
-    return state;
+    if(framedViewport){
+      const settlePreferred=displayState.selectedId||null;
+      window.setTimeout(()=>{
+        if(activeCanvasIdRef.current!==id)return;
+        if(window.matchMedia?.('(max-width: 700px)').matches)focusPhoneRef.current?.(settlePreferred);
+        else fitViewRef.current?.();
+      },180);
+    }
+    return {state,localId:id};
+  }
+  async function openPickerCanvas(id,item){
+    if(item?.fromCloud||item?.cloudSync?.hasUpdate){
+      const doc=item.cloudDoc||(item.cloud?.id?{id:item.cloud.id,name:item.name,revision:item.cloudSync?.revision||item.cloud.revision}:null);
+      if(doc&&cloudActionsRef.current?.openDocument){
+        await cloudActionsRef.current.openDocument(doc);
+        return true;
+      }
+    }
+    if(canvasesRef.current.some(canvas=>canvas.id===id))return switchCanvas(id);
+    return openSavedCanvas(id);
   }
   async function logoutCloud(owner){
     await persistCurrentCanvas();
@@ -2577,7 +3291,7 @@ function App() {
     localStorage.setItem(CANVAS_INDEX_KEY,JSON.stringify(durableCanvasIndex(next,null,autosavePolicyRef.current,discardedCanvasIdsRef.current)));writeLibrary(localStorage,meta);
     canvasesRef.current=next;setCanvases(next);workspaceMetaRef.current=meta;setWorkspaceMeta(meta);
     for(const id of ids){discardedCanvasIdsRef.current.add(id);canvasDraftsRef.current.delete(id);await deleteCanvasState(id);}
-    if(removed.has(activeCanvasIdRef.current)){activeCanvasIdRef.current=null;setActiveCanvasId(null);replaceNodes([],null);setQuickEditor(null);setEditingNode(null);setSelectedId(null);setSelectedIds(new Set());setCanvasManagementOpen(false);setCanvasMenuOpen(true);}
+    if(removed.has(activeCanvasIdRef.current)){activeCanvasIdRef.current=null;setActiveCanvasId(null);replaceNodes([],null);setQuickEditor(null);setEditingNode(null);setSelectedId(null);setSelectedIds(new Set());setCanvasManagementOpen(true);setCanvasMenuOpen(true);}
   }
 
   async function persistCurrentCanvas() {
@@ -2634,7 +3348,7 @@ function App() {
     setRootComposerOpen(false);return true;
   }
 
-  async function createCanvas() {
+  async function createCanvas(explicitGroupId) {
     if(workspaceBusyRef.current)return;workspaceBusyRef.current=true;setWorkspaceBusy(true);
     try {
     const id = `canvas-${crypto.randomUUID()}`;
@@ -2647,7 +3361,7 @@ function App() {
     if(token!==transitionRequestRef.current)return;
     setCanvasTransition('leaving');
     const now = new Date().toISOString();
-    const groupId=canvasMenuOpen&&canvasFilter.startsWith('group:')?canvasFilter.slice(6):'';
+    const groupId=typeof explicitGroupId==='string'?explicitGroupId:(canvasMenuOpen&&canvasFilter.startsWith('group:')?canvasFilter.slice(6):'');
     if(!changeWorkspace(meta=>({...openLibraryTab(meta,id),cards:{...meta.cards,[id]:{groupId,lastOpenedAt:now}}})))return;
     setCanvases((items) => [...items, { id, name, createdAt: now, updatedAt: now, temporary:true }]);
     if (previewLayoutTimerRef.current) clearTimeout(previewLayoutTimerRef.current);
@@ -2678,14 +3392,29 @@ function App() {
   function setCanvasGroup(ids,groupId) {
     return changeWorkspace(meta=>({...meta,cards:{...meta.cards,...Object.fromEntries(ids.map(id=>[id,{...meta.cards[id],groupId}]))}}));
   }
-  function createCanvasGroup(name) {
-    if(!name.trim())return false;
-    const existing=workspaceMetaRef.current.groups.find(g=>g.name===name.trim());if(existing){setCanvasFilter('group:'+existing.id);setCanvasMenuOpen(true);return true;}
+  function createCanvasGroup(name,parentId='',color='') {
+    const clean=String(name||'').trim().slice(0,60);
+    if(!clean)return false;
+    const parent=parentId&&workspaceMetaRef.current.groups.some(g=>g.id===parentId)?parentId:'';
+    const existing=workspaceMetaRef.current.groups.find(g=>g.name===clean&&folderParentId(g)===parent);
+    if(existing){setCanvasMenuOpen(true);return existing.id;}
     const id='group-'+crypto.randomUUID();
-    if(changeWorkspace(meta=>({...meta,groups:[...meta.groups,{id,name:name.trim().slice(0,60)}]}))){setCanvasFilter('group:'+id);setCanvasMenuOpen(true);return true;}return false;
+    const folder={id,name:clean,...(parent?{parentId:parent}:{}),...(color&&color!=='default'?{color}:{})};
+    if(changeWorkspace(meta=>({...meta,groups:[...meta.groups,folder]}))){setCanvasMenuOpen(true);return id;}
+    return false;
+  }
+  function moveCanvasGroup(id,targetParentId='') {
+    return changeWorkspace(meta=>moveFolderInMeta(meta,id,targetParentId));
+  }
+  function updateCanvasGroupColor(id,color='') {
+    return changeWorkspace(meta=>({...meta,groups:meta.groups.map(g=>{
+      if(g.id!==id)return g;
+      const {color:_old,...rest}=g;
+      return color&&color!=='default'?{...rest,color}:rest;
+    })}));
   }
   function removeCanvasGroup(id) {
-    return changeWorkspace(meta=>({...meta,groups:meta.groups.filter(g=>g.id!==id),cards:Object.fromEntries(Object.entries(meta.cards).map(([key,c])=>[key,c.groupId===id?{...c,groupId:''}:c]))}));
+    return changeWorkspace(meta=>deleteFolderFromMeta(meta,id));
   }
   // Leaving the canvas list goes back to the canvas on screen; if that one was trashed, to another open
   // canvas, or a fresh one, never to an empty view.
@@ -2783,10 +3512,12 @@ function App() {
       changeWorkspace(meta=>({...meta,cards:{...meta.cards,[copyId]:{groupId:meta.cards[id]?.groupId||''}}}));return true;
     }catch(error){setStorageWarning(say('复制画布失败：','Could not duplicate canvas: ')+error.message);return false;}
   }
-  async function showCanvasHome(filter=canvasFilter) {
+  async function showCanvasHome(filter='all',manage=true) {
     try {await persistCurrentCanvas();}catch(error){setStorageWarning(error.message);return;}
+    closeTransientPopovers();
     if(window.innerWidth<700)changeWorkspace(meta=>({...meta,sidebar:false}));
-    setCanvasManagementOpen(false);setCanvasFilter(filter);setCanvasMenuOpen(true);setSearchOpen(false);setLibraryOpen(false);setInspectorOpen(false);
+    setCanvasManagementOpen(manage);setCanvasFilter(filter);setCanvasMenuOpen(true);setSearchOpen(false);setLibraryOpen(false);setInspectorOpen(false);
+    if(manage&&!PUBLIC_WEB)void refreshSavedCanvases();
   }
 
   async function refreshSavedCanvases() {
@@ -2817,12 +3548,14 @@ function App() {
     if (!silent) setSaveStatus('保存中…');
     try {
       const now = new Date().toISOString();
-      const canvas = { ...activeCanvas, updatedAt: now, temporary:false, savedAt:activeCanvas?.savedAt||now };
+      const latestList = (typeof canvasesRef !== 'undefined' && canvasesRef?.current?.length) ? canvasesRef.current : canvases;
+      const latestActive = latestList.find((item) => item.id === savingId) || activeCanvas;
+      const canvas = { ...latestActive, updatedAt: now, temporary:false, savedAt:latestActive?.savedAt||now };
       let cacheError=null;
       try{await writeCanvasState(savingId, { nodes:snapshot, selectedId, collapsedIds: [...collapsedIds], viewport: snapshotViewport });setCacheWarning('');}catch(error){cacheError=error;}
       if(PUBLIC_WEB){
         if(cacheError)throw cacheError;
-        localStorage.setItem(CANVAS_INDEX_KEY,JSON.stringify(durableCanvasIndex(canvases.map(item=>item.id===savingId?canvas:item),savingId,{...autosavePolicyRef.current,[savingId]:true},discardedCanvasIdsRef.current)));
+        localStorage.setItem(CANVAS_INDEX_KEY,JSON.stringify(durableCanvasIndex(latestList.map(item=>item.id===savingId?canvas:item),savingId,{...autosavePolicyRef.current,[savingId]:true},discardedCanvasIdsRef.current)));
         if(!silent)enableCanvasAutosave(savingId);
         setCanvases(items=>items.map(item=>item.id===savingId?canvas:item));
         setStorageWarning('');setSaveStatus('已保存');return;
@@ -2833,7 +3566,7 @@ function App() {
       const result = await response.json();
       if (response.status === 409 && result.conflict && typeof agentBridge === 'object') void agentBridge?.reconcile?.(savingId);
       if (!response.ok) throw new Error(result.error);
-      localStorage.setItem(CANVAS_INDEX_KEY,JSON.stringify(durableCanvasIndex(canvases.map(item=>item.id===savingId?canvas:item),savingId,{...autosavePolicyRef.current,[savingId]:true},discardedCanvasIdsRef.current)));
+      localStorage.setItem(CANVAS_INDEX_KEY,JSON.stringify(durableCanvasIndex(latestList.map(item=>item.id===savingId?canvas:item),savingId,{...autosavePolicyRef.current,[savingId]:true},discardedCanvasIdsRef.current)));
       if(!silent)enableCanvasAutosave(savingId);
       if(archiveTombstones.current.has(savingId) && silent)return;
       archiveTombstones.current.delete(savingId);localStorage.setItem('wendaflow-removed-archives',JSON.stringify([...archiveTombstones.current]));
@@ -2955,7 +3688,8 @@ function App() {
   }
 
   function toggleFloatingPanel(name, open, setter) {
-    if (open) closeFloatingPanel(name, setter); else setter(true);
+    if (open) closeFloatingPanel(name, setter);
+    else { closeTransientPopovers(); setter(true); }
   }
 
   function closeRootComposer() {
@@ -3092,13 +3826,16 @@ function App() {
     if (!text && !attachments.length) return;
     const requestText = text || tr('请理解并描述我上传的图片或文件。',"Please interpret the uploaded images or files.");
     const { cloud: profile, local: localProfile } = resolveModelProfile(model, cloudProfiles, localProfiles);
+    const pos = rootPosition && Number.isFinite(rootPosition.x) && Number.isFinite(rootPosition.y)
+      ? rootPosition
+      : { x: 220, y: 220 };
     const root = {
       id: `root-${Date.now()}`, parentId: null, type: creationType,
       author: creationType === 'thought' ? tr('你',"You") : creationType === 'action' ? tr('执行代理',"Agent") : 'AI',
       model: creationType === 'thought' ? null : creationType === 'action' ? (AGENT_LABELS[actionRunner]) : profile?.model || localProfile?.model,
       title: creationType === 'thought' && !text && attachments.length ? '' : questionTitle(text, creationType === 'action' ? tr('新行动',"New action") : creationType === 'thought' ? tr('新想法',"New idea") : tr('图片问题',"Image question")),
       content: creationType === 'thought' ? text : requestText, prompt: creationType === 'conversation' ? requestText : null,
-      x: rootPosition.x, y: rootPosition.y, attachments,
+      x: pos.x, y: pos.y, attachments,
       status: creationType === 'action' ? 'running' : creationType === 'conversation' ? 'queued' : 'done', generationPhase: creationType === 'conversation' ? tr('请求已排队，正在准备上下文…',"Request queued…") : null, modelValue: model, actionRunner, actionPlanFirst: creationType === 'action' && planFirst && actionRunner !== 'deepseek', actionOptions: actionRunner === 'pi' ? { ...taskAgentSettings.pi, resources: { ...piResources_run }, compactFirst: piCompactFirst, ...(pendingPiFork && typeof selected !== 'undefined' && pendingPiFork.sourceId === selected?.id ? { forkEntryId: pendingPiFork.entryId } : {}) } : taskAgentSettings[actionRunner], actionIsolated: creationType === 'action' && isolateRun ? true : undefined, actionWorkspace: actionWorkspace || activeCanvas?.workspace || '', execution: creationType === 'action' ? { activityCollapsed: true, events: [] } : undefined,
     };
     const compareRoots = (() => {
@@ -3189,7 +3926,7 @@ function App() {
         if(nextId)await switchCanvas(nextId);
         else {
           if(temporary){activeCanvasIdRef.current=null;setActiveCanvasId(null);replaceNodes([],null);setSelectedId(null);setSelectedIds(new Set());setCollapsedIds(new Set());setRootComposerOpen(false);}
-          setCanvasManagementOpen(false);setCanvasMenuOpen(true);
+          setCanvasManagementOpen(true);setCanvasMenuOpen(true);
         }
       }
     } finally {releaseClose();}
@@ -3199,6 +3936,8 @@ function App() {
     const index = threadIndex(nodes);
     const id = node && !isGroupNode(node) && index.byId.has(node.id) ? node.id : newestCardId(index);
     if (!id) { notify(tr('画布上还没有卡片。', 'There are no cards on the canvas yet.')); return; }
+    closeTransientPopovers();
+    setCanvasMenuOpen(false); setSearchOpen(false); setLibraryOpen(false);
     if (inspectorOpenRef.current || inspectorPinnedRef.current) closeInspector();
     setThreadLeafId(newestLeaf(index, id));
     setThreadFocusId(id);
@@ -3822,6 +4561,8 @@ function App() {
   }
 
   function openSettings() {
+    closeTransientPopovers();
+    setCanvasMenuOpen(false); setSearchOpen(false); setLibraryOpen(false);
     if (settingsTimerRef.current) clearTimeout(settingsTimerRef.current);
     setSettingsClosing(false);
     setSettingsOpen(true);
@@ -4506,32 +5247,58 @@ function App() {
     toggleActivity:node=>setNodes(items=>items.map(item=>item.id===node.id?{...item,execution:{...(item.execution||{}),activityCollapsed:!(item.execution?.activityCollapsed!==false)}}:item))};
   if(!liveCardActions.current)liveCardActions.current=Object.fromEntries(Object.keys(cardActions).map(key=>[key,(...args)=>cardRuntime.current.actions[key](...args)]));
   useLayoutEffect(()=>{cardRuntime.current={actions:cardActions,
-    pointerDown:beginNodeDrag,click:event=>{event.stopPropagation();closeBranch();},
+    pointerDown:beginNodeDrag,click:event=>{event.stopPropagation();if(Date.now()<suppressCardClickUntilRef.current)return;closeBranch();},
     doubleClick:(event,node)=>{event.stopPropagation();const lockedOwner=outermostLockedGroupFor(node.id,nodes,nodeSizes);if(lockedOwner){selectNode(lockedOwner.id);notify(tr('此卡片位于已锁定的分组框中，请先解锁分组框。','This card is inside a locked group frame. Unlock the group first.'));return;}if(!canEditCard(node)){selectNode(node.id);setInspectorOpen(true);setInspectorTab('overview');return;}event.preventDefault();if(quickThought){editQuickIdea(node);return;}selectNode(node.id);startEditingNode(node);},
     contextMenu:(event,node)=>{event.preventDefault();event.stopPropagation();if(Date.now()<suppressContextMenuUntilRef.current)return;if(quickThought){if(!relationDragRef.current)openQuickMenu(event,node.id);return;}const nextMenu=resolveContextMenuOpen(node.id,selectedIds);if(nextMenu.keepSelection){setSelectedId(node.id);setSelectedConnections([]);setLineSelectionMenu(null);}else{selectNode(node.id);}setContextMenuClosing(false);setContextMenu({kind:'node',nodeId:node.id,ids:nextMenu.ids,x:event.clientX,y:event.clientY,openedAt:Date.now()});}
   };});
   // Render-time data is read only when a card's explicit visual props change.
   const cardRenderData=useMemo(()=>({helpers:{statusLabel,outputAssets,actionArtifacts},copy,tr,systemText,actions:liveCardActions.current,piModelChoices}),[uiLanguage,piModelChoices]);
 
+  const saveUi = (() => {
+    const autosaveOn = autosavePolicy[activeCanvasId] === true;
+    const state = saveStatus === '保存中…' ? 'saving' : saveStatus === '保存失败' ? 'failed' : saveStatus === '已保存' ? 'saved' : saveStatus ? 'dirty' : 'idle';
+    const label = PUBLIC_WEB
+      ? (state === 'saving' ? text('saving') : state === 'saved' ? say('已保存到浏览器','Saved in browser') : state === 'failed' ? text('saveFailed') : say('保存到浏览器','Save in browser'))
+      : state === 'saving' ? text('saving')
+      : state === 'failed' ? text('saveFailed')
+      : autosaveOn ? (state === 'dirty' ? tr('自动保存中…','Autosaving…') : tr('已自动保存','Autosaved'))
+      : text('save');
+    const shortLabel = state === 'saving' ? text('saving') : (state === 'saved' || (autosaveOn && state === 'idle')) ? text('saved') : state === 'failed' ? text('saveFailed') : text('save');
+    const hint = autosaveOn ? tr('修改会自动保存，也可按 Ctrl+S 立即保存。','Changes save automatically. Press Ctrl+S to save now.') : tr('尚未保存。保存一次后，之后的修改会自动保存（Ctrl+S）。','Not saved yet. Save once and later changes save automatically (Ctrl+S).');
+    const settled = state === 'saved' || (autosaveOn && state === 'idle');
+    const unsaved = !autosaveOn && state === 'dirty';
+    const className = `quiet-button save-button ${state === 'saving' ? 'saving' : settled ? 'saved' : state === 'failed' ? 'failed' : ''} ${unsaved ? 'unsaved' : ''}`;
+    return { state, label, shortLabel, hint, settled, unsaved, className };
+  })();
+
+  const exportFormats = [
+    ['png', say('PNG 图片','PNG image'), say('适合发给别人看','Easy to send around')],
+    ['html', say('网页文件','Web page'), say('浏览器直接打开，含文字大纲','Opens in any browser, with outline')],
+    ['md', 'Markdown', say('按层级整理的文字大纲','Text outline by hierarchy')],
+    ['svg', 'SVG', say('矢量图，可继续编辑','Vector, keeps editing sharp')],
+    ['wdf', say('WDF 画布文件','WDF canvas file'), say('完整备份，可导入回软件','Full backup, importable')],
+  ];
+
 
   return (
-    <div className={`app-shell ${threadLeafId ? 'thread-open' : ''}`}>
+    <div className={`app-shell ${threadLeafId ? 'thread-open' : ''} ${kbOpen ? 'kb-open' : ''} ${mobileSelectMode ? 'mobile-select-mode' : ''}`}>
       {shortcutHelp && <Suspense fallback={null}><ShortcutHelp quick={quickThought} say={say} hints={editorHints} onToggleHints={()=>setEditorHints(value=>!value)} onClose={()=>setShortcutHelp(false)} /></Suspense>}
       {feedback && <div className="interaction-feedback" role="status">{feedback.message}</div>}
       {agentBridge.editing && <div className="agent-live-badge" role="status">{tr('Agent 正在编辑','Agent editing')}</div>}
       {(storageWarning||cacheWarning) && <div className="storage-warning" role="alert">{systemText(storageWarning||cacheWarning)}{saveStatus==='保存失败' && <button className="warning-retry" onClick={()=>saveCanvas()}>{say('重试保存','Retry save')}</button>}<button onClick={() => {setStorageWarning('');setCacheWarning('');}} aria-label={tr('关闭提示','Dismiss message')}>×</button></div>}
       {notificationDetail && <div className="modal-backdrop notification-detail-backdrop" onPointerDown={(event) => { if (!notificationDetail.requiresAcknowledgement && event.target === event.currentTarget) setNotificationDetail(null); }}><section className="notification-detail-card" role="dialog" aria-modal="true" aria-label={notificationDetail.title}><header><div><small>{notificationDetail.kind === 'update' ? tr('版本更新','Version update') : tr('通知详情','Notification details')}</small><h2>{notificationDetail.title}</h2></div>{!notificationDetail.requiresAcknowledgement && <button onClick={() => setNotificationDetail(null)} aria-label={tr('关闭','Close')}>×</button>}</header><div className="notification-detail-content"><p>{notificationDetail.body}</p><time>{new Date(notificationDetail.createdAt).toLocaleString(uiLanguage)}</time></div><footer>{notificationDetail.downloadUrl && <button onClick={() => openExternalUrl(notificationDetail.downloadUrl)}>{tr('打开下载页','Open download page')}</button>}<button className="primary" onClick={() => confirmNotification(notificationDetail)}>{notificationDetail.requiresAcknowledgement ? tr('确认','Acknowledge') : tr('完成','Done')}</button></footer></section></div>}
-      <header className="topbar" style={canvasMenuOpen?{zIndex:80}:undefined}>
+      <header className="topbar" style={canvasMenuOpen || toolsOpen || notificationsOpen ? { zIndex: 80 } : undefined}>
         <BrandMark />
         <div className="project-block"><strong>Wendaflow</strong><span>{tr('让对话自由分岔','Let conversations branch freely')}</span></div>
+        <button type="button" className={`mobile-canvas-trigger ${canvasMenuOpen ? 'active' : ''}`} aria-label={tr('切换画布','Switch canvas')} aria-expanded={canvasMenuOpen} onClick={() => { closeTransientPopovers(); setSearchOpen(false); setLibraryOpen(false); if (canvasMenuOpen) closeCanvasHome(); else void showCanvasHome('all'); }}>{saveUi.unsaved && <i className="mobile-unsaved-dot" aria-hidden="true" />}<span>{activeCanvas?.name || tr('未命名画布','Untitled canvas')}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
         <QuickThoughtSwitch enabled={quickThought} onToggle={toggleQuickThought} labels={quickCopy} />
         <div className="canvas-tabs" aria-label={tr('画布标签栏','Canvas tabs')} onWheel={(event) => { const delta = event.deltaY || event.deltaX; if (!delta) return; event.preventDefault(); event.stopPropagation(); event.currentTarget.scrollLeft += delta; }}>{headerCanvases.map((canvas) => <button key={canvas.id} data-canvas-tab-id={canvas.id} draggable onDragStart={event=>event.dataTransfer.setData('application/x-wendaflow-tab',canvas.id)} onDragOver={event=>{if([...event.dataTransfer.types].includes('application/x-wendaflow-tab'))event.preventDefault();}} onDrop={event=>{const source=event.dataTransfer.getData('application/x-wendaflow-tab');if(source){event.preventDefault();changeWorkspace(meta=>reorderLibraryTabs(meta,source,canvas.id));}}} className={canvas.id === activeCanvasId ? 'active' : ''} onClick={() => switchCanvas(canvas.id)} onDoubleClick={(event) => { event.stopPropagation(); setEditingCanvasId(canvas.id); }}>{editingCanvasId === canvas.id ? <input autoFocus value={canvas.name} onClick={(event) => event.stopPropagation()} onChange={(event) => renameCanvas(canvas.id, event.target.value)} onBlur={() => { if (!canvas.name.trim()) renameCanvas(canvas.id, tr('未命名画布','Untitled canvas')); setEditingCanvasId(null); }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /> : <span title={tr('双击重命名','Double-click to rename')}>{canvas.name}</span>}<i onClick={(event) => closeCanvas(canvas.id, event)}>×</i></button>)}<button className="new-tab" aria-label={tr('新建画布','New canvas')} title={tr('新建画布','New canvas')} onClick={createCanvas}>＋</button></div>
         <div className="window-drag-strip" style={!window.wonderfulWindow?{display:'none'}:undefined} aria-label={tr('拖动窗口','Drag window')} title={tr('拖动窗口','Drag window')} onPointerDown={(event) => { if (event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); window.wonderfulWindow?.beginDrag?.(event.screenX, event.screenY); }} onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) window.wonderfulWindow?.moveDrag?.(event.screenX, event.screenY); }} onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); window.wonderfulWindow?.endDrag?.(); }} onPointerCancel={() => window.wonderfulWindow?.endDrag?.()} />
-        <div className={`topbar-actions ${canvasMenuOpen?'workspace-at-home':''}`}>
-          {<PersonalCloud base={LOCAL_PROXY_URL} current={canvases.find(c=>c.id===activeCanvasId)} changeToken={nodes} getSnapshot={(commit=true)=>cloudSnapshot(activeCanvasId,commit)} canReceive={!quickEditor&&!editingNode&&!dragging&&!marquee&&!relationDrag} onOpen={openCloudCanvas} onAttach={attachCloudCanvas} onLogout={logoutCloud} onNew={createCanvas}/>}
+        <div className={`topbar-actions ${canvasMenuOpen?'workspace-at-home':''}`} onPointerDown={(event) => { if (event.target.closest('.cloud-account-button')) { closeTransientPopovers(); setCanvasMenuOpen(false); setSearchOpen(false); setLibraryOpen(false); } }}>
+          {<PersonalCloud showTrigger={false} base={LOCAL_PROXY_URL} current={canvases.find(c=>c.id===activeCanvasId)} changeToken={nodes} activeNodeCount={nodes.length} activeTrashed={Boolean(workspaceMeta.cards[activeCanvasId]?.trashedAt)} getSnapshot={(commit=true,id=activeCanvasId)=>cloudSnapshot(id,commit)} canReceive={!quickEditor&&!editingNode&&!dragging&&!marquee&&!relationDrag} onOpen={openCloudCanvas} onAttach={attachCloudCanvas} onDetach={detachCloudCanvas} onLogout={logoutCloud} onNew={createCanvas} onStateChange={setCloudState} actionsRef={cloudActionsRef} localCanvases={canvases} localUploadCount={localUploadCandidates.length} localLinkedDocs={localLinkedDocs} collectBatchTargets={collectCloudBatchTargets} onAfterBatchUpload={!PUBLIC_WEB?refreshSavedCanvases:null}/>}
           {!PUBLIC_WEB && <TaskOverview nodes={nodes} tr={tr} runnerLabels={AGENT_LABELS} onFocus={focusSearchResult} onRespond={respondAgentApproval} />}
           <div className="notification-anchor">
-            <button className={`quiet-button notification-button ${notificationsOpen ? 'active' : ''}`} aria-label={tr('通知','Notifications')} onClick={() => setNotificationsOpen((value) => !value)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{unreadNotificationCount > 0 && <b>{Math.min(99, unreadNotificationCount)}</b>}</button>
+            <button className={`quiet-button notification-button ${notificationsOpen ? 'active' : ''}`} aria-label={tr('通知','Notifications')} onClick={() => setNotificationsOpen((value) => { if (!value) { closeTransientPopovers({ keep: 'notifications' }); setCanvasMenuOpen(false); setSearchOpen(false); setLibraryOpen(false); } return !value; })}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{unreadNotificationCount > 0 && <b>{Math.min(99, unreadNotificationCount)}</b>}</button>
             {notificationToast && <section className={`notification-toast ${notificationToast.requiresAcknowledgement ? 'requires-confirmation' : ''}`} role="status" onClick={() => openNotificationDetail(notificationToast)}><i>{notificationToast.kind === 'update' ? '↑' : '●'}</i><div><strong>{notificationToast.title}</strong><p>{notificationToast.body}</p></div>{!notificationToast.requiresAcknowledgement && <button aria-label={tr('关闭','Close')} onClick={(event) => { event.stopPropagation(); setNotificationToast(null); }}>×</button>}</section>}
             {notificationsOpen && <section className="notification-center" onPointerDown={(event) => event.stopPropagation()}>
               <header><div><small>{tr('通知中心','Notification center')}</small><strong>{tr('应用内通知','In-app notifications')}</strong></div><button onClick={() => setNotificationsOpen(false)} aria-label={text('close')}>×</button></header>
@@ -4539,46 +5306,84 @@ function App() {
               {!!notifications.length && <footer><button onClick={() => { setNotifications((items) => items.map((item) => ({ ...item, read: true }))); syncNotificationState([], 'read'); }}>{tr('全部标为已读','Mark all as read')}</button><button onClick={() => { syncNotificationState([], 'dismiss'); setNotifications([]); }}>{tr('清除全部','Clear all')}</button></footer>}
             </section>}
           </div>
-          {(() => {
-            const autosaveOn = autosavePolicy[activeCanvasId] === true;
-            const state = saveStatus === '保存中…' ? 'saving' : saveStatus === '保存失败' ? 'failed' : saveStatus === '已保存' ? 'saved' : saveStatus ? 'dirty' : 'idle';
-            const label = PUBLIC_WEB
-              ? (state === 'saving' ? text('saving') : state === 'saved' ? say('已保存到浏览器','Saved in browser') : state === 'failed' ? text('saveFailed') : say('保存到浏览器','Save in browser'))
-              : state === 'saving' ? text('saving')
-              : state === 'failed' ? text('saveFailed')
-              : autosaveOn ? (state === 'dirty' ? tr('自动保存中…','Autosaving…') : tr('已自动保存','Autosaved'))
-              : text('save');
-            const hint = autosaveOn ? tr('修改会自动保存，也可按 Ctrl+S 立即保存。','Changes save automatically. Press Ctrl+S to save now.') : tr('尚未保存。保存一次后，之后的修改会自动保存（Ctrl+S）。','Not saved yet. Save once and later changes save automatically (Ctrl+S).');
-            const className = `quiet-button save-button ${state === 'saving' ? 'saving' : state === 'saved' || (autosaveOn && state === 'idle') ? 'saved' : state === 'failed' ? 'failed' : ''} ${!autosaveOn && state === 'dirty' ? 'unsaved' : ''}`;
-            const settled = className.includes(' saved');
-            return <button className={`${className} ${settled ? 'compact' : ''}`} disabled={state === 'saving'} title={settled ? `${label} · ${hint}` : hint} aria-label={label} onClick={() => saveCanvas()}>{settled ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg> : label}</button>;
-          })()}<button className={`quiet-button icon-only more-button ${toolsOpen ? 'active' : ''}`} aria-label={tr('更多','More')} aria-expanded={toolsOpen} onClick={() => setToolsOpen((value) => !value)}><svg className="app-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg></button>
-          <div className={`topbar-tools ${toolsOpen ? 'open' : ''}`} onClick={() => setToolsOpen(false)}><span className="export-wrap" onClick={(event) => event.stopPropagation()}><button className={`quiet-button icon-only ${exportMenuOpen ? 'active' : ''}`} aria-label={say('导出与分享','Export and share')} title={say('导出与分享','Export and share')} aria-haspopup="menu" aria-expanded={exportMenuOpen} onClick={()=>setExportMenuOpen((open) => !open)}><AppIcon name="export" /></button>
+          <button className={`${saveUi.className} ${saveUi.settled ? 'compact' : ''}`} disabled={saveUi.state === 'saving'} title={saveUi.settled ? `${saveUi.label} · ${saveUi.hint}` : saveUi.hint} aria-label={saveUi.label} onClick={() => saveCanvas()}>{saveUi.settled ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg> : <><span className="save-label-desktop">{saveUi.label}</span><span className="save-icon-mobile" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h8V4M8 20v-6h8v6" /></svg></span></>}</button>
+          <button className={`quiet-button icon-only more-button ${toolsOpen ? 'active' : ''}`} aria-label={tr('更多','More')} aria-expanded={toolsOpen} onClick={() => setToolsOpen((value) => { if (!value) { closeTransientPopovers({ keep: 'tools' }); setCanvasMenuOpen(false); setSearchOpen(false); setLibraryOpen(false); } else setExportMenuOpen(false); return !value; })}><svg className="app-icon ellipsis-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></svg>{unreadNotificationCount > 0 && <i className="more-unread-dot" aria-hidden="true" />}</button>
+          <div className={`topbar-tools ${toolsOpen ? 'open' : ''}`} onClick={() => { setToolsOpen(false); setExportMenuOpen(false); }}><span className="export-wrap" onClick={(event) => event.stopPropagation()}><button className={`quiet-button icon-only ${exportMenuOpen ? 'active' : ''}`} aria-label={say('导出与分享','Export and share')} title={say('导出与分享','Export and share')} aria-haspopup="menu" aria-expanded={exportMenuOpen} onClick={()=>setExportMenuOpen((open) => !open)}><AppIcon name="export" /><span className="tool-label">{tr('导出','Export')}</span></button>
             {exportMenuOpen && <div className="export-menu" role="menu">
-              {[['png', say('PNG 图片','PNG image'), say('适合发给别人看','Easy to send around')], ['html', say('网页文件','Web page'), say('浏览器直接打开，含文字大纲','Opens in any browser, with outline')], ['md', 'Markdown', say('按层级整理的文字大纲','Text outline by hierarchy')], ['svg', 'SVG', say('矢量图，可继续编辑','Vector, keeps editing sharp')], ['wdf', say('WDF 画布文件','WDF canvas file'), say('完整备份，可导入回软件','Full backup, importable')]].map(([kind, label, hint]) => <button key={kind} role="menuitem" onClick={() => void exportShareable(kind)}><strong>{label}</strong><small>{hint}</small></button>)}
+              {exportFormats.map(([kind, label, hint]) => <button key={kind} role="menuitem" onClick={() => { setToolsOpen(false); void exportShareable(kind); }}><strong>{label}</strong><small>{hint}</small></button>)}
             </div>}</span>
-          <button className="quiet-button history-button" disabled={!canUndo} onClick={undoDelete} aria-label={say('撤销','Undo')} title="Ctrl+Z"><AppIcon name="undo" /></button>
-        <button className="quiet-button history-button" disabled={!canRedo} onClick={()=>applyCanvasHistory(true)} aria-label={say('重做','Redo')} title="Ctrl+Shift+Z"><AppIcon name="redo" /></button>
-        <button className="quiet-button icon-only" aria-label={text('fitCanvas')} title={text('fitCanvas')} onClick={fitView}><AppIcon name="fit" /></button>
-          <button className="quiet-button icon-only" aria-label={tr('新建分组框','New group frame')} title={`${tr('新建分组框','New group frame')} (Ctrl+G)`} onClick={() => createGroupFrame()}><AppIcon name="group" /></button>
-          <button className="quiet-button icon-only" aria-label={text('autoLayout')} title={text('autoLayout')} onClick={autoLayout}><AppIcon name="arrange" /></button>
-          <button className={minimapOpen ? 'quiet-button icon-only active' : 'quiet-button icon-only'} aria-label={text('minimap')} aria-pressed={minimapOpen} title={text('minimap')} onClick={() => setMinimapOpen((value) => !value)}><AppIcon name="map" /></button>
-          <button className={focusMode ? 'quiet-button icon-only active' : 'quiet-button icon-only'} aria-label={text('focusPath')} aria-pressed={focusMode} title={text('focusPath')} onClick={() => setFocusMode((value) => !value)}><AppIcon name="focus" /></button></div>
+          <button className="quiet-button history-button" disabled={!canUndo} onClick={undoDelete} aria-label={say('撤销','Undo')} title="Ctrl+Z"><AppIcon name="undo" /><span className="tool-label">{say('撤销','Undo')}</span></button>
+        <button className="quiet-button history-button" disabled={!canRedo} onClick={()=>applyCanvasHistory(true)} aria-label={say('重做','Redo')} title="Ctrl+Shift+Z"><AppIcon name="redo" /><span className="tool-label">{say('重做','Redo')}</span></button>
+        <button className="quiet-button icon-only" aria-label={text('fitCanvas')} title={text('fitCanvas')} onClick={fitView}><AppIcon name="fit" /><span className="tool-label">{tr('全览','Fit all')}</span></button>
+          <button className="quiet-button icon-only" aria-label={tr('新建分组框','New group frame')} title={`${tr('新建分组框','New group frame')} (Ctrl+G)`} onClick={() => createGroupFrame()}><AppIcon name="group" /><span className="tool-label">{tr('分组框','Group')}</span></button>
+          <button className="quiet-button icon-only" aria-label={text('autoLayout')} title={text('autoLayout')} onClick={autoLayout}><AppIcon name="arrange" /><span className="tool-label">{tr('整理','Arrange')}</span></button>
+          <button className={minimapOpen ? 'quiet-button icon-only active' : 'quiet-button icon-only'} aria-label={text('minimap')} aria-pressed={minimapOpen} title={text('minimap')} onClick={() => setMinimapOpen((value) => !value)}><AppIcon name="map" /><span className="tool-label">{text('minimap')}</span></button>
+          <button className={focusMode ? 'quiet-button icon-only active' : 'quiet-button icon-only'} aria-label={text('focusPath')} aria-pressed={focusMode} title={text('focusPath')} onClick={() => setFocusMode((value) => !value)}><AppIcon name="focus" /><span className="tool-label">{tr('聚焦','Focus')}</span></button>
+          <div className="mobile-quick-row" onClick={(event) => event.stopPropagation()}><QuickThoughtSwitch enabled={quickThought} onToggle={() => { toggleQuickThought(); setToolsOpen(false); }} labels={quickCopy} /></div></div>
+          {toolsOpen && (
+            <MobileMoreMenu
+              saveUi={saveUi}
+              exportMenuOpen={exportMenuOpen}
+              setExportMenuOpen={setExportMenuOpen}
+              exportFormats={exportFormats}
+              exportShareable={exportShareable}
+              canUndo={canUndo}
+              canRedo={canRedo}
+              undoDelete={undoDelete}
+              applyCanvasHistory={applyCanvasHistory}
+              fitView={fitView}
+              focusPhoneCanvas={focusPhoneCanvas}
+              nodesCount={nodes.length}
+              createGroupFrame={createGroupFrame}
+              minimapOpen={minimapOpen}
+              setMinimapOpen={setMinimapOpen}
+              focusMode={focusMode}
+              setFocusMode={setFocusMode}
+              quickThought={quickThought}
+              toggleQuickThought={toggleQuickThought}
+              quickCopy={quickCopy}
+              libraryOpen={libraryOpen}
+              setLibraryOpen={setLibraryOpen}
+              libraryCount={libraryItems.length}
+              toggleFloatingPanel={toggleFloatingPanel}
+              setSearchOpen={setSearchOpen}
+              setCanvasMenuOpen={setCanvasMenuOpen}
+              notificationsOpen={notificationsOpen}
+              setNotificationsOpen={setNotificationsOpen}
+              unreadNotificationCount={unreadNotificationCount}
+              closeTransientPopovers={closeTransientPopovers}
+              openSettings={openSettings}
+              onOpenCloud={() => cloudActionsRef.current?.openPanel?.()}
+              saveCanvas={saveCanvas}
+              autoLayout={autoLayout}
+              mobileSelectMode={mobileSelectMode}
+              onToggleSelectMode={() => {
+                setMobileSelectMode((on) => {
+                  if (on) clearSelection();
+                  return !on;
+                });
+              }}
+              onClose={() => setToolsOpen(false)}
+              tr={tr}
+              say={say}
+              text={text}
+            />
+          )}
           {window.wonderfulWindow&&<div className="window-controls"><button aria-label={tr('最小化','Minimize')} onClick={() => window.wonderfulWindow?.minimize?.()}>—</button><button aria-label={tr('切换窗口大小','Toggle window size')} onClick={() => window.wonderfulWindow?.maximize?.()}>□</button><button className="window-close" aria-label={tr('关闭 Wendaflow','Close Wendaflow')} onClick={() => persistCurrentCanvas().then(()=>window.wonderfulWindow?.close?.()).catch(error=>setStorageWarning(error.message))}>×</button></div>}
         </div>
       </header>
 
       <nav className="rail" aria-label={tr('主导航','Main navigation')}>
-        <button className={`rail-button ${canvasMenuOpen ? 'active' : ''}`} aria-label={text('allCanvases')} title={`${text('allCanvases')} (Ctrl P)`} onClick={()=>void showCanvasHome('all')}><AppIcon name="canvases" /></button>
-        <button className={`rail-button search-rail ${searchOpen ? 'active' : ''}`} aria-label={text('search')} title={`${text('search')} (Ctrl K)`} onClick={() => { toggleFloatingPanel('search', searchOpen, setSearchOpen); setCanvasMenuOpen(false); setLibraryOpen(false); }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg></button>
-        <button className={`rail-button ${libraryOpen ? 'active' : ''}`} aria-label={text('library')} title={text('library')} onClick={() => { toggleFloatingPanel('library', libraryOpen, setLibraryOpen); setSearchOpen(false); setCanvasMenuOpen(false); }}><AppIcon name="library" /></button>
-        <button className={`rail-button ${threadLeafId ? 'active' : ''}`} aria-label={tr('线程视图','Thread view')} title={`${tr('线程视图','Thread view')} (T)`} onClick={() => toggleThread()}><AppIcon name="thread" /></button>
-        <button className="rail-button" aria-label={say('快捷键帮助','Keyboard shortcuts')} title={`${say('快捷键帮助','Keyboard shortcuts')} (?)`} onClick={()=>setShortcutHelp(true)}><AppIcon name="help" /></button>
+        <button className={`rail-button ${canvasMenuOpen ? 'active' : ''}`} aria-label={text('allCanvases')} title={`${text('allCanvases')} (Ctrl P)`} onClick={()=>{if(canvasMenuOpen&&canvasManagementOpen)closeCanvasHome();else void showCanvasHome('all',true);}}><AppIcon name="canvases" /><span className="rail-label">{tr('画布','Canvas')}</span></button>
+        <button className={`rail-button search-rail ${searchOpen ? 'active' : ''}`} aria-label={text('search')} title={`${text('search')} (Ctrl K)`} onClick={() => { toggleFloatingPanel('search', searchOpen, setSearchOpen); setCanvasMenuOpen(false); setLibraryOpen(false); }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg><span className="rail-label">{text('search')}</span></button>
+        <button className={`rail-button ${libraryOpen ? 'active' : ''}`} aria-label={text('library')} title={text('library')} onClick={() => { toggleFloatingPanel('library', libraryOpen, setLibraryOpen); setSearchOpen(false); setCanvasMenuOpen(false); }}><AppIcon name="library" /><span className="rail-label">{text('library')}</span></button>
+        <button className={`rail-button ${threadLeafId ? 'active' : ''}`} aria-label={tr('线程视图','Thread view')} title={`${tr('线程视图','Thread view')} (T)`} onClick={() => toggleThread()}><AppIcon name="thread" /><span className="rail-label">{tr('线程','Thread')}</span></button>
+        <button className="rail-button rail-help" aria-label={say('快捷键帮助','Keyboard shortcuts')} title={`${say('快捷键帮助','Keyboard shortcuts')} (?)`} onClick={()=>setShortcutHelp(true)}><AppIcon name="help" /></button>
         <div className="rail-spacer" />
-        <button className="rail-button" aria-label={text('settings')} title={text('settings')} onPointerDown={(event) => { event.stopPropagation(); openSettings(); }} onClick={openSettings}><AppIcon name="settings" /></button>
+        <button className="rail-button" aria-label={text('settings')} title={text('settings')} onPointerDown={(event) => { event.stopPropagation(); openSettings(); }} onClick={openSettings}><AppIcon name="settings" /><span className="rail-label">{text('settings')}</span></button>
       </nav>
 
-      {canvasMenuOpen&&<CanvasHome managementOpen={canvasManagementOpen} onManagementChange={open=>{setCanvasManagementOpen(open);if(open&&!PUBLIC_WEB)void refreshSavedCanvases();}} items={pickerItems} meta={workspaceMeta} summaries={canvasSummaries} filter={canvasFilter} setFilter={setCanvasFilter} onOpen={id=>canvases.some(canvas=>canvas.id===id)?switchCanvas(id):openSavedCanvas(id)} onCreate={createCanvas} onImport={()=>canvasImportRef.current?.click()} onStar={id=>changeWorkspace(meta=>({...meta,cards:{...meta.cards,[id]:{...meta.cards[id],starred:!meta.cards[id]?.starred}}}))} onRename={renameCanvas} onMove={setCanvasGroup} onTrash={moveCanvasesToTrash} onRestore={restoreBrowserCanvases} onDuplicate={duplicateBrowserCanvas} onExport={exportCanvases} canReturn={Boolean(activeCanvasId)&&!workspaceMeta.cards[activeCanvasId]?.trashedAt} onClose={closeCanvasHome} onGroupRename={(id,name)=>changeWorkspace(meta=>({...meta,groups:meta.groups.map(g=>g.id===id?{...g,name:name.trim().slice(0,60)}:g)}))} onGroupDelete={removeCanvasGroup} onGroupCreate={createCanvasGroup} activeId={activeCanvasId} autosaveEnabled={autosavePolicy[activeCanvasId]===true} publicWeb={PUBLIC_WEB} archives={PUBLIC_WEB?[]:savedCanvases} archiveTrash={PUBLIC_WEB?[]:trashCanvases} onArchiveOpen={openSavedCanvas} onArchiveTrash={deleteSavedCanvas} onArchiveRestore={restoreSavedCanvas} say={say} time={value=>formatCanvasTime(value,uiLanguage)}/>}
+      {canvasMenuOpen&&<CanvasHome managementOpen={canvasManagementOpen} onManagementChange={open=>{setCanvasManagementOpen(open);if(open&&!PUBLIC_WEB)void refreshSavedCanvases();}} items={pickerItems} meta={workspaceMeta} summaries={canvasSummaries} filter={canvasFilter} setFilter={setCanvasFilter} cloudUser={cloudState.user} onOpenCloud={()=>{setCanvasMenuOpen(false);cloudActionsRef.current?.openPanel?.();}} onOpen={openPickerCanvas} onCreate={createCanvas} onImport={()=>canvasImportRef.current?.click()} onStar={id=>changeWorkspace(meta=>({...meta,cards:{...meta.cards,[id]:{...meta.cards[id],starred:!meta.cards[id]?.starred}}}))} onRename={renameCanvas} onMove={setCanvasGroup} onTrash={moveCanvasesToTrash} onRestore={restoreBrowserCanvases} onDuplicate={duplicateBrowserCanvas} onExport={exportCanvases} canReturn={Boolean(activeCanvasId)&&!workspaceMeta.cards[activeCanvasId]?.trashedAt} onClose={closeCanvasHome} onGroupRename={(id,name)=>changeWorkspace(meta=>({...meta,groups:meta.groups.map(g=>g.id===id?{...g,name:name.trim().slice(0,60)}:g)}))} onGroupDelete={removeCanvasGroup} onGroupCreate={createCanvasGroup} onGroupMove={moveCanvasGroup} onGroupColor={updateCanvasGroupColor} activeId={activeCanvasId} autosaveEnabled={autosavePolicy[activeCanvasId]===true} publicWeb={PUBLIC_WEB} archives={PUBLIC_WEB?[]:savedCanvases} archiveTrash={PUBLIC_WEB?[]:trashCanvases} onArchiveOpen={openSavedCanvas} onArchiveTrash={deleteSavedCanvas} onArchiveRestore={restoreSavedCanvas} say={say} time={value=>formatCanvasTime(value,uiLanguage)}/>}
       {workspaceBusy&&<div className="workspace-loading" role="status">{say('正在打开画布…','Opening canvas…')}</div>}
       <input ref={canvasImportRef} type="file" accept=".wdf,application/x-branchspace-wdf" hidden onChange={importProject}/>
 
@@ -4589,7 +5394,7 @@ function App() {
         onPointerMove={movePointer}
         onPointerUp={endPointer}
         onPointerCancel={endPointer}
-        onPointerLeave={endPointer}
+        onPointerLeave={(event) => { if (event.pointerType === 'touch') return; endPointer(event); }}
         onWheel={zoomCanvas}
         onDoubleClick={handleCanvasDoubleClick}
         onContextMenu={event=>{event.preventDefault();if(quickThought&&Date.now()>=suppressContextMenuUntilRef.current&&!quickBlankClick.current&&!relationDragRef.current)openQuickMenu(event);}}
@@ -4745,12 +5550,21 @@ function App() {
             const folding = foldingId && graph.isDescendant(node.id,foldingId);
             const revealing = (revealingId && graph.isDescendant(node.id,revealingId)) || restoringIds.has(node.id);
             return (
-              <CanvasCard key={node.id} node={node} runtime={cardRuntime} renderData={cardRenderData} uiLanguage={uiLanguage}
-                showThinking={shouldShowNodeThinking(node)} tabIndex={node.id===selectedId?0:-1}
-                className={`node ${node.type} ${readingSize} ${textThought ? 'text-thought' : ''} ${quickThought && quickEditor?.id === node.id ? 'quick-editing' : ''} ${relationDrag?.targetId === node.id ? 'connection-target' : ''} ${relationDrag?.invalidTargetId === node.id ? 'connection-invalid' : ''} ${previewLayoutActive && !node.manualWidth && !textThought ? 'preview-reserve' : ''} ${node.color ? 'colored' : ''} ${longPreviewTitle ? 'preview-long-title' : ''} ${selectedNode ? 'selected' : ''} ${node.id === selectedId && selectedIds.size > 1 ? 'primary-selected' : ''} ${muted ? 'muted' : ''} ${dragging?.started && dragging.ids.includes(node.id) ? 'dragging' : ''} ${resizing?.id === node.id ? 'resizing' : ''} ${editingNode === node.id ? 'inline-editing' : ''} ${node.id === newNodeId ? 'newborn' : ''} ${folding ? 'folding' : ''} ${revealing ? 'revealing' : ''} ${deletingIds.has(node.id) ? 'deleting' : ''} ${detailLevel}`}
-                style={{ transform: `translate(${node.x}px, ${node.y}px)`, '--full-width': `${fullWidth}px`, '--preview-width': `${previewWidth}px`, '--preview-height': `${previewHeight}px`, '--preview-title-height': `${previewTitleLines * 1.2}em`, '--full-card-height': `${Math.max(previewHeight, previewFullHeight)}px`, '--preview-content-top': `${longPreviewTitle ? 96 : 69}px`, ...(node.color ? { '--node-tint': node.color, '--node-accent': groupAccentColor(node.color) } : {}), ...(node.manualWidth ? { '--full-height': `${node.manualHeight || 110}px`, '--full-read-height': `${Math.max(0, (node.manualHeight || 110) - 82)}px` } : {}), ...(editingNode === node.id && inlineEditSize ? { '--edit-width': `${inlineEditSize.width}px`, '--edit-height': `${inlineEditSize.height}px` } : {}) }}
-                view={{comicTools:comicPlugin.enabled,dragHint:say('拖动标题或边框移动；空格拖动平移画布','Drag title or border to move; Space-drag to pan'),captionless:node.type==='thought'&&!!node.attachments?.length&&!mediaTitle&&!node.content,editing:editingNode===node.id,editDraft:editingNode===node.id?editDraft:null,previewContentPhase,displayTitle,childCount,hiddenCount,collapsed:collapsedIds.has(node.id),branching:branchingFrom===node.id}}
-              />
+              <SurfaceErrorBoundary
+                key={node.id}
+                variant="card"
+                resetKey={`${node.id}:${node.content?.length || 0}:${node.status || ''}:${editingNode === node.id}`}
+                title={node.title || undefined}
+                style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
+                tr={tr}
+              >
+                <CanvasCard node={node} runtime={cardRuntime} renderData={cardRenderData} uiLanguage={uiLanguage}
+                  showThinking={shouldShowNodeThinking(node)} tabIndex={node.id===selectedId?0:-1}
+                  className={`node ${node.type} ${readingSize} ${textThought ? 'text-thought' : ''} ${quickThought && quickEditor?.id === node.id ? 'quick-editing' : ''} ${relationDrag?.targetId === node.id ? 'connection-target' : ''} ${relationDrag?.invalidTargetId === node.id ? 'connection-invalid' : ''} ${previewLayoutActive && !node.manualWidth && !textThought ? 'preview-reserve' : ''} ${node.color ? 'colored' : ''} ${longPreviewTitle ? 'preview-long-title' : ''} ${selectedNode ? 'selected' : ''} ${node.id === selectedId && selectedIds.size > 1 ? 'primary-selected' : ''} ${muted ? 'muted' : ''} ${dragging?.started && dragging.ids.includes(node.id) ? 'dragging' : ''} ${resizing?.id === node.id ? 'resizing' : ''} ${editingNode === node.id ? 'inline-editing' : ''} ${node.id === newNodeId ? 'newborn' : ''} ${folding ? 'folding' : ''} ${revealing ? 'revealing' : ''} ${deletingIds.has(node.id) ? 'deleting' : ''} ${detailLevel}`}
+                  style={{ transform: `translate(${node.x}px, ${node.y}px)`, '--full-width': `${fullWidth}px`, '--preview-width': `${previewWidth}px`, '--preview-height': `${previewHeight}px`, '--preview-title-height': `${previewTitleLines * 1.2}em`, '--full-card-height': `${Math.max(previewHeight, previewFullHeight)}px`, '--preview-content-top': `${longPreviewTitle ? 96 : 69}px`, ...(node.color ? { '--node-tint': node.color, '--node-accent': groupAccentColor(node.color) } : {}), ...(node.manualWidth ? { '--full-height': `${node.manualHeight || 110}px`, '--full-read-height': `${Math.max(0, (node.manualHeight || 110) - 82)}px` } : {}), ...(editingNode === node.id && inlineEditSize ? { '--edit-width': `${inlineEditSize.width}px`, '--edit-height': `${inlineEditSize.height}px` } : {}) }}
+                  view={{comicTools:comicPlugin.enabled,dragHint:say('拖动标题或边框移动；空格拖动平移画布','Drag title or border to move; Space-drag to pan'),captionless:node.type==='thought'&&!!node.attachments?.length&&!mediaTitle&&!node.content,editing:editingNode===node.id,editDraft:editingNode===node.id?editDraft:null,previewContentPhase,displayTitle,childCount,hiddenCount,collapsed:collapsedIds.has(node.id),branching:branchingFrom===node.id}}
+                />
+              </SurfaceErrorBoundary>
             );
           })}
           {mindMapState.nodeId && mindMapState.suggestions.map((title, index) => {
@@ -4764,7 +5578,16 @@ function App() {
         </div>
 
         {!quickThought && branchSource && (
-          <section className={`composer ${composerClosing ? 'closing' : 'branching'} ${composerFileDragActive ? 'file-drag-active' : ''}`} data-drop-label={copy.dropChat} aria-label={tr("创建分支","Create branch")} onDragEnter={handleComposerDragEnter} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={handleComposerDrop}>
+          <section className={`composer ${composerClosing ? 'closing' : 'branching'} ${composerFileDragActive ? 'file-drag-active' : ''} ${mobileComposerToolsOpen ? 'mobile-tools-open' : ''}`} data-drop-label={copy.dropChat} aria-label={tr("创建分支","Create branch")} onDragEnter={handleComposerDragEnter} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={handleComposerDrop}>
+            <div className="mobile-composer-bar">
+              <span className="mobile-composer-context">↳ {branchSource.title || say('追问','Branch')}</span>
+              {(nodeType !== 'conversation' || comicPlugin.active) && (
+                <button type="button" className="mobile-composer-mode-chip" onClick={() => setMobileComposerToolsOpen((v) => !v)}>
+                  {comicPlugin.active ? say('漫画','Comic') : nodeType === 'thought' ? copy.idea : nodeType === 'draw' ? tr('绘图','Draw') : copy.action}
+                </button>
+              )}
+              <button type="button" className="mobile-composer-dismiss" aria-label={tr('取消创建分支','Cancel branch')} onClick={closeBranch}>×</button>
+            </div>
             <div className="composer-context-row">{renderModeSwitch()}
               <div className="composer-context">{tr(`新分支 · 从「${branchSource.title}」开始`,`New branch · from “${branchSource.title}”`)}</div>
               {renderPiSessionPills(branchSource)}
@@ -4773,6 +5596,7 @@ function App() {
             </div>
             {contextInspectorOpen && <div className="context-inspector"><header><strong>{tr("发送前上下文检查器","Pre-send context inspector")}</strong><span>{tr("点击节点可临时排除","Click a node to exclude it temporarily")}</span></header><p className="context-summary">{tr(`当前将发送 ${contextPlan(nodes, branchSource.id, [...excludedContextIds], pendingContextRelations).length} 条上下文；已排除 ${excludedContextIds.size} 条。排除节点会同时移除它携带的附件，但不会删除画布上的关系。`,`Sending ${contextPlan(nodes, branchSource.id, [...excludedContextIds], pendingContextRelations).length} context nodes; ${excludedContextIds.size} excluded. Excluding a node also excludes its attachments, without deleting any links.`)}</p><div>{contextPlan(nodes, branchSource.id, [], pendingContextRelations).map(({ node, relation }, index) => { const excluded = excludedContextIds.has(node.id); const fileCount = (node.attachments || []).length; return <button key={node.id} className={excluded ? 'excluded' : ''} onClick={() => setExcludedContextIds((current) => { const next = new Set(current); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next; })}><i>{excluded ? '−' : index + 1}</i><span><strong>{node.title}</strong><small>{relation === 'merge' ? tr('合并上下文',"Merged context") : relation === 'reference' ? tr('引用上下文',"Referenced context") : node.type === 'thought' ? tr('想法背景',"Idea background") : tr('继承上下文',"Inherited context")}</small></span>{fileCount > 0 && <em>{tr(`${fileCount} 个附件`,`${fileCount} attachments`)}</em>}</button>; })}</div></div>}
             {renderPiRunningStrip(branchSource)}
+            <button type="button" className={`mobile-composer-plus ${mobileComposerToolsOpen ? 'open' : ''}`} aria-label={say('更多输入选项','More composer options')} aria-expanded={mobileComposerToolsOpen} onClick={() => setMobileComposerToolsOpen((v) => !v)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
             <SuggestTextarea value={draft} onChange={setDraft} onSubmit={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'followUp') : createBranch} onModSubmit={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'steer') : undefined} placeholder={comicPlugin.active ? comicPlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，新节点会接在画布右侧……','Describe the diagram; new cards are added to the right…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' && actionRunner === 'pi' ? (runningPiSource(branchSource) ? tr('给正在运行的 Pi 补充指令：回车排队，⌘/Ctrl+回车立即引导','Tell the running Pi more: Enter queues, Cmd/Ctrl+Enter steers now') : tr('让 Pi 接着做什么……','What should Pi do next…') + '  ' + tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command')) : tr('沿着这个节点继续思考，或交给 AI 执行……','Continue from this node, or ask AI to act…')} {...suggestProps} />
             {!!attachments.length && <div className="attachment-chips">{attachments.map((item) => <button key={item.id} onClick={() => setAttachments((current) => current.filter((attachment) => attachment.id !== item.id))}>{item.name}<span>×</span></button>)}</div>}
             <div className="composer-bottom"><button className="attach-button" aria-label={copy.attach} title={copy.attach} onClick={() => attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg></button><input ref={attachmentRef} type="file" multiple hidden onChange={addAttachments} />
@@ -4831,522 +5655,167 @@ function App() {
             </div>
           </section>
         )}
-        {!quickThought && (!nodes.length || rootComposerOpen) && <section className={`composer branching empty-composer root-composer ${rootComposerClosing ? 'closing' : ''} ${composerFileDragActive ? 'file-drag-active' : ''}`} data-drop-label={copy.dropChat} aria-label={tr("创建新的起点","Create a starting point")} onDragEnter={handleComposerDragEnter} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={handleComposerDrop}><div className="composer-context-row">{renderModeSwitch()}<div className="composer-context">{nodes.length ? (tr('新起点 · 不继承任何上下文','New starting point · No inherited context')) : copy.newCanvas}</div>{renderPiSessionPills(null)}{!!nodes.length && <button className="composer-close" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div><SuggestTextarea autoFocus value={draft} onChange={setDraft} onSubmit={createFirstNode} placeholder={comicPlugin.active ? comicPlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，例如：画出这个程序的原理图……','Describe the diagram, e.g. the architecture of this app…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' ? (enabledAgents.length ? tr(`描述要交给${AGENT_LABELS[actionRunner] || actionRunner}的任务……`,`Describe the task for ${AGENT_LABELS[actionRunner] || actionRunner}…`) + (actionRunner === 'pi' ? '  ' + tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command') : '') : tr('先在 设置 → 行动模式 里启用一个执行器','Enable an agent in Settings → Action mode first')) : nodeType === 'thought' ? copy.ideaHint : copy.rootHint} {...suggestProps} />{!!attachments.length && <div className="attachment-chips">{attachments.map((item) => <button key={item.id} onClick={() => setAttachments((current) => current.filter((attachment) => attachment.id !== item.id))}>{item.name}<span>×</span></button>)}</div>}<div className="composer-bottom"><button className="attach-button" aria-label={copy.attach} title={copy.attach} onClick={() => attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg></button><input ref={attachmentRef} type="file" multiple hidden onChange={addAttachments} />{(nodeType === 'conversation' || nodeType === 'draw' || comicPlugin.active) && renderConversationControls()}{nodeType === 'action' && renderActionRunnerControls()}<span className="shortcut">{copy.shortcut}</span><button className="send-button" aria-label={tr("发送","Send")} disabled={!(drawBusy && (nodeType === 'draw' || comicPlugin.active)) && !draft.trim() && !attachments.length} onClick={createFirstNode}>{drawBusy && (nodeType === 'draw' || comicPlugin.active) ? '■' : '↑'}</button></div></section>}
+        {!quickThought && (!nodes.length || rootComposerOpen) && <section className={`composer branching empty-composer root-composer ${rootComposerClosing ? 'closing' : ''} ${composerFileDragActive ? 'file-drag-active' : ''} ${mobileComposerToolsOpen ? 'mobile-tools-open' : ''}`} data-drop-label={copy.dropChat} aria-label={tr("创建新的起点","Create a starting point")} onDragEnter={handleComposerDragEnter} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={handleComposerDrop}>{(nodes.length > 0 || nodeType !== 'conversation' || comicPlugin.active) && <div className="mobile-composer-bar"><span className="mobile-composer-context">{comicPlugin.active ? say('漫画模式','Comic') : nodeType === 'thought' ? copy.idea : nodeType === 'draw' ? tr('绘图','Draw') : nodeType === 'action' ? copy.action : say('新起点','New start')}</span>{!!nodes.length && <button type="button" className="mobile-composer-dismiss" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div>}<div className="composer-context-row">{renderModeSwitch()}<div className="composer-context">{nodes.length ? (tr('新起点 · 不继承任何上下文','New starting point · No inherited context')) : copy.newCanvas}</div>{renderPiSessionPills(null)}{!!nodes.length && <button className="composer-close" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div><button type="button" className={`mobile-composer-plus ${mobileComposerToolsOpen ? 'open' : ''}`} aria-label={say('更多输入选项','More composer options')} aria-expanded={mobileComposerToolsOpen} onClick={() => setMobileComposerToolsOpen((v) => !v)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button><SuggestTextarea autoFocus={typeof window === 'undefined' || window.innerWidth > 700} value={draft} onChange={setDraft} onSubmit={createFirstNode} placeholder={comicPlugin.active ? comicPlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，例如：画出这个程序的原理图……','Describe the diagram, e.g. the architecture of this app…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' ? (enabledAgents.length ? tr(`描述要交给${AGENT_LABELS[actionRunner] || actionRunner}的任务……`,`Describe the task for ${AGENT_LABELS[actionRunner] || actionRunner}…`) + (actionRunner === 'pi' ? '  ' + tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command') : '') : tr('先在 设置 → 行动模式 里启用一个执行器','Enable an agent in Settings → Action mode first')) : nodeType === 'thought' ? copy.ideaHint : copy.rootHint} {...suggestProps} />{!!attachments.length && <div className="attachment-chips">{attachments.map((item) => <button key={item.id} onClick={() => setAttachments((current) => current.filter((attachment) => attachment.id !== item.id))}>{item.name}<span>×</span></button>)}</div>}<div className="composer-bottom"><button className="attach-button" aria-label={copy.attach} title={copy.attach} onClick={() => attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg></button><input ref={attachmentRef} type="file" multiple hidden onChange={addAttachments} />{(nodeType === 'conversation' || nodeType === 'draw' || comicPlugin.active) && renderConversationControls()}{nodeType === 'action' && renderActionRunnerControls()}<span className="shortcut">{copy.shortcut}</span><button className="send-button" aria-label={tr("发送","Send")} disabled={!(drawBusy && (nodeType === 'draw' || comicPlugin.active)) && !draft.trim() && !attachments.length} onClick={createFirstNode}>{drawBusy && (nodeType === 'draw' || comicPlugin.active) ? '■' : '↑'}</button></div></section>}
       </main>
 
       {relationDrag && <div className="relation-drag-tip" style={{ left: relationDrag.x + 14, top: relationDrag.y + 14 }}>{relationDrag.quick ? (relationDrag.intent==='cycle'?say('会形成循环，不能连接','Would create a cycle'):relationDrag.intent==='self'?say('不能连接到自己','Cannot connect to itself'):relationDrag.intent==='invalid'?say('请选择想法卡片','Choose an idea card'):relationDrag.intent==='reparent'?(relationDrag.extra?say('松开添加为另一个父节点（原父节点保留；按住 Alt 改为移动分支）','Release to add another parent (keeps current; hold Alt to move branch)'):say('松开将移动分支（替换原父节点）','Release to move branch (replaces current parent)')):relationDrag.intent==='connected'?say('这两个想法已连接','Already connected'):relationDrag.targetId?say('松开建立母子关系','Release to connect parent and child'):quickCopy.connect) : relationDrag.targetId ? tr('松开以选择关系','Release to choose relation') : tr('拖到另一个节点','Drag to another node')}</div>}
       {relationMenu && <div className="relation-popover" style={{ left: relationMenu.x + 12, top: relationMenu.y + 12 }}><small>{tr('建立到目标节点的关系','Create a relation to the target node')}</small><div>{[['inherit',tr('继承','Inherit')],['reference',tr('引用','Reference')],['merge',tr('合并','Merge')]].map(([type,label]) => <button key={type} onClick={() => { commitRelation(relationMenu.sourceId, relationMenu.targetId, type); setRelationMenu(null); }}>{label}</button>)}</div><button className="relation-cancel" onClick={() => setRelationMenu(null)}>{tr('取消','Cancel')}</button></div>}
-      {contextMenu && (() => {
-        const closeMenu = () => setContextMenu(null);
-        const openKey = `${contextMenu.kind}:${contextMenu.nodeId || contextMenu.sourceId || contextMenu.childId || ''}:${contextMenu.x}:${contextMenu.y}:${contextMenu.openedAt || 0}`;
-
-        if (contextMenu.kind === 'quick') {
-          const quickTargetNodes = resolveMenuTargetNodes(null, contextMenu.ids, nodes);
-          const quickTargetIds = quickTargetNodes.map((node) => node.id);
-          const quickGroupedIds = quickTargetNodes
-            .filter((node) => !isGroupNode(node) && enclosingGroupsFor(node.id, nodes, nodeSizes).length > 0)
-            .map((node) => node.id);
-          return (
-            <ContextMenu
-              x={contextMenu.x}
-              y={contextMenu.y}
-              openKey={openKey}
-              className="quick-thought-context"
-              ariaLabel={quickCopy.mode}
-              header={{
-                badgeTone: 'quick',
-                title: quickCopy.mode,
-                pill: quickTargetIds.length ? tr(`已选 ${quickTargetIds.length} 项`, `${quickTargetIds.length} selected`) : undefined,
-                subtitle: quickCopy.deleteHint,
-              }}
-              swatches={quickTargetNodes.length > 0 ? {
-                colors: NODE_COLORS,
-                activeValue: sharedNodeColor(quickTargetNodes),
-                labelFor: colorLabel,
-                accentFor: groupAccentColor,
-                ariaLabel: tr('卡片颜色', 'Card color'),
-                onPick: (color) => setNodes((items) => recolorNodes(items, quickTargetIds, color)),
-              } : undefined}
-              sections={[
-                [
-                  {
-                    id: 'quick-create',
-                    icon: 'plus',
-                    label: quickCopy.create,
-                    shortcut: tr('双击', '2×Click'),
-                    onSelect: () => createQuickIdea(contextMenu.point),
-                  },
-                  {
-                    id: 'quick-group',
-                    icon: 'group',
-                    label: quickTargetIds.length ? tr('框选为分组框', 'Group into frame') : tr('新建分组框', 'New group frame'),
-                    shortcut: 'Ctrl+G',
-                    onSelect: () => createGroupFrame({ explicitIds: quickTargetIds.length ? new Set(quickTargetIds) : null, point: contextMenu.point }),
-                  },
-                  quickGroupedIds.length > 0 && {
-                    id: 'quick-detach',
-                    icon: 'detach',
-                    label: tr('移出分组框', 'Remove from group frame'),
-                    shortcut: 'Ctrl+⇧+G',
-                    onSelect: () => detachFromGroup(quickGroupedIds),
-                  },
-                ],
-                [
-                  {
-                    id: 'quick-delete',
-                    icon: 'trash',
-                    label: quickCopy.delete,
-                    shortcut: 'Del',
-                    danger: true,
-                    disabled: !quickTargetIds.length,
-                    onSelect: () => deleteSelection(new Set(quickTargetIds)),
-                  },
-                ],
-              ]}
-              onClose={closeMenu}
-            />
-          );
-        }
-
-        if (contextMenu.kind === 'relation') {
-          const srcTitle = graph.byId.get(contextMenu.sourceId)?.title || '';
-          const tgtTitle = graph.byId.get(contextMenu.targetId)?.title || '';
-          const liveSource = nodes.find((node) => node.id === contextMenu.sourceId);
-          const liveType = liveSource?.relations?.find((item) => item.targetId === contextMenu.targetId)?.type || contextMenu.type || 'reference';
-          return (
-            <ContextMenu
-              x={contextMenu.x}
-              y={contextMenu.y}
-              openKey={openKey}
-              ariaLabel={tr('关系连线', 'Relation link')}
-              header={{
-                badgeTone: 'link',
-                title: tr('关系连线', 'Relation link'),
-                pill: liveType === 'merge' ? tr('合并', 'Merge') : tr('引用', 'Reference'),
-                subtitle: srcTitle && tgtTitle ? `${srcTitle} → ${tgtTitle}` : undefined,
-              }}
-              sections={[
-                [
-                  {
-                    id: 'rel-reference',
-                    role: 'menuitemradio',
-                    groupLabel: tr('关联方式', 'Link type'),
-                    label: tr('设为引用关系', 'Set as reference link'),
-                    checked: liveType !== 'merge',
-                    onSelect: () => commitRelation(contextMenu.sourceId, contextMenu.targetId, 'reference'),
-                  },
-                  {
-                    id: 'rel-merge',
-                    role: 'menuitemradio',
-                    groupLabel: tr('关联方式', 'Link type'),
-                    label: tr('设为合并关系', 'Set as merge link'),
-                    checked: liveType === 'merge',
-                    onSelect: () => commitRelation(contextMenu.sourceId, contextMenu.targetId, 'merge'),
-                  },
-                ],
-                [
-                  {
-                    id: 'rel-delete',
-                    icon: 'trash',
-                    label: tr('删除连线', 'Delete link'),
-                    shortcut: 'Del',
-                    danger: true,
-                    onSelect: () => {
-                      const relation = { sourceId: contextMenu.sourceId, targetId: contextMenu.targetId };
-                      setRemovingRelation(relation);
-                      window.setTimeout(() => {
-                        setNodes((items) => items.map((node) => node.id === relation.sourceId ? { ...node, relations: (node.relations || []).filter((item) => item.targetId !== relation.targetId) } : node));
-                        setRemovingRelation(null);
-                      }, 210);
-                    },
-                  },
-                ],
-              ]}
-              onClose={closeMenu}
-            />
-          );
-        }
-
-        if (contextMenu.kind === 'parent') {
-          const parentTitle = graph.byId.get(contextMenu.parentId)?.title || '';
-          const childTitle = graph.byId.get(contextMenu.childId)?.title || '';
-          return (
-            <ContextMenu
-              x={contextMenu.x}
-              y={contextMenu.y}
-              openKey={openKey}
-              ariaLabel={tr('分支连线', 'Branch link')}
-              header={{
-                badgeTone: 'link',
-                title: tr('分支连线', 'Branch link'),
-                subtitle: parentTitle && childTitle ? `${parentTitle} → ${childTitle}` : undefined,
-              }}
-              sections={[
-                [
-                  {
-                    id: 'parent-detach',
-                    icon: 'unlink',
-                    label: tr('解除父子关系', 'Detach parent and child'),
-                    danger: true,
-                    onSelect: () => setNodes((items) => items.map((node) => node.id === contextMenu.childId ? detachParent(node, contextMenu.parentId) : node)),
-                  },
-                ],
-              ]}
-              onClose={closeMenu}
-            />
-          );
-        }
-
-        const menuNode = nodes.find((node) => node.id === contextMenu.nodeId);
-        if (!menuNode) return null;
-
-        const targetNodes = resolveMenuTargetNodes(menuNode.id, contextMenu.ids, nodes);
-        const targetIds = targetNodes.map((node) => node.id);
-
-        if (targetNodes.length > 1) {
-          const nonGroupTargets = targetNodes.filter((node) => !isGroupNode(node));
-          const groupedCardIds = nonGroupTargets
-            .filter((node) => enclosingGroupsFor(node.id, nodes, nodeSizes).length > 0)
-            .map((node) => node.id);
-          const allFavorited = nonGroupTargets.length > 0 && nonGroupTargets.every((node) => node.favorite);
-          const nonGroupSet = new Set(nonGroupTargets.map((node) => node.id));
-          return (
-            <ContextMenu
-              x={contextMenu.x}
-              y={contextMenu.y}
-              openKey={openKey}
-              ariaLabel={tr(`已选 ${targetNodes.length} 项`, `${targetNodes.length} selected`)}
-              header={{
-                badgeTone: nonGroupTargets.length === 0 ? 'group' : (menuNode.type || 'thought'),
-                title: tr(`已选 ${targetNodes.length} 项`, `${targetNodes.length} selected`),
-                pill: nonGroupTargets.length === targetNodes.length ? tr(`${targetNodes.length} 张卡片`, `${targetNodes.length} cards`) : undefined,
-              }}
-              swatches={{
-                colors: NODE_COLORS,
-                activeValue: sharedNodeColor(targetNodes),
-                labelFor: colorLabel,
-                accentFor: groupAccentColor,
-                ariaLabel: tr('卡片颜色', 'Card color'),
-                onPick: (color) => setNodes((items) => recolorNodes(items, targetIds, color)),
-              }}
-              sections={[
-                [
-                  nonGroupTargets.length > 0 && {
-                    id: 'batch-group',
-                    icon: 'group',
-                    label: tr('放入分组框', 'Wrap in group frame'),
-                    shortcut: 'Ctrl+G',
-                    onSelect: () => createGroupFrame({ explicitIds: new Set(targetIds) }),
-                  },
-                  groupedCardIds.length > 0 && {
-                    id: 'batch-detach-group',
-                    icon: 'detach',
-                    label: tr('移出分组框', 'Remove from group frame'),
-                    shortcut: 'Ctrl+⇧+G',
-                    onSelect: () => detachFromGroup(groupedCardIds),
-                  },
-                  nonGroupTargets.length > 1 && {
-                    id: 'batch-merge',
-                    icon: 'branch',
-                    label: tr('合并工作台', 'Merge workspace'),
-                    onSelect: () => setMergeWorkbench(true),
-                  },
-                ],
-                [
-                  nonGroupTargets.length > 0 && {
-                    id: 'batch-favorite',
-                    icon: allFavorited ? 'starFilled' : 'star',
-                    label: allFavorited ? tr('取消收藏', 'Remove favorite') : tr('收藏', 'Favorite'),
-                    accent: allFavorited,
-                    onSelect: () => setNodes((items) => items.map((node) => (nonGroupSet.has(node.id) ? { ...node, favorite: !allFavorited } : node))),
-                  },
-                  {
-                    id: 'batch-copy',
-                    icon: 'copy',
-                    label: tr('复制卡片', 'Copy card'),
-                    shortcut: 'Ctrl+C',
-                    onSelect: () => { void copySelectedNodes(new Set(targetIds)); },
-                  },
-                ],
-                [
-                  {
-                    id: 'batch-delete',
-                    icon: 'trash',
-                    label: tr(`删除选中的 ${targetIds.length} 个节点`, `Delete ${targetIds.length} selected nodes`),
-                    shortcut: 'Del',
-                    danger: true,
-                    onSelect: () => deleteSelection(new Set(targetIds)),
-                  },
-                ],
-              ]}
-              onClose={closeMenu}
-            />
-          );
-        }
-
-        if (isGroupNode(menuNode)) {
-          const count = containedCardCount(menuNode, nodes, nodeSizes);
-          const borderBadge = menuNode.borderStyle === 'dashed'
-            ? tr('虚线', 'Dashed')
-            : menuNode.borderStyle === 'none'
-              ? tr('无边框', 'None')
-              : tr('实线', 'Solid');
-          return (
-            <ContextMenu
-              x={contextMenu.x}
-              y={contextMenu.y}
-              openKey={openKey}
-              ariaLabel={menuNode.title || tr('未命名分组', 'Untitled group')}
-              header={{
-                badgeTone: 'group',
-                title: menuNode.title || tr('未命名分组', 'Untitled group'),
-                pill: count > 0 ? tr(`${count} 张卡片`, `${count} cards`) : tr('空分组', 'Empty group'),
-              }}
-              swatches={{
-                colors: NODE_COLORS,
-                activeValue: menuNode.color || '',
-                labelFor: colorLabel,
-                accentFor: groupAccentColor,
-                ariaLabel: tr('分组框颜色', 'Group frame color'),
-                onPick: (color) => recolorGroup(menuNode.id, color),
-              }}
-              sections={[
-                [
-                  {
-                    id: 'group-collapse',
-                    icon: menuNode.collapsed ? 'expand' : 'collapse',
-                    label: menuNode.collapsed ? tr('展开分组', 'Expand group') : tr('折叠分组', 'Collapse group'),
-                    onSelect: () => toggleGroupCollapse(menuNode.id),
-                  },
-                  {
-                    id: 'group-lock',
-                    icon: menuNode.locked ? 'unlock' : 'lock',
-                    label: menuNode.locked ? tr('解锁分组', 'Unlock group') : tr('锁定分组', 'Lock group'),
-                    onSelect: () => toggleGroupLock(menuNode.id),
-                  },
-                  {
-                    id: 'group-autofit',
-                    role: 'menuitemcheckbox',
-                    label: tr('自动贴合内部卡片', 'Auto-fit to cards'),
-                    checked: Boolean(menuNode.autoFit),
-                    onSelect: () => toggleGroupAutoFit(menuNode.id),
-                  },
-                  {
-                    id: 'group-border',
-                    icon: 'border',
-                    label: tr('切换边框样式', 'Cycle border style'),
-                    badge: borderBadge,
-                    keepOpen: true,
-                    onSelect: () => cycleGroupBorderStyle(menuNode.id),
-                  },
-                ],
-                [
-                  {
-                    id: 'group-rename',
-                    icon: 'edit',
-                    label: tr('重命名分组', 'Rename group'),
-                    shortcut: 'F2',
-                    onSelect: () => { selectNode(menuNode.id); setInspectorOpen(false); setEditingGroupId(menuNode.id); },
-                  },
-                  {
-                    id: 'group-fit',
-                    icon: 'fit',
-                    label: tr('适配内部卡片', 'Fit to contained cards'),
-                    disabled: !count || Boolean(menuNode.collapsed),
-                    onSelect: () => fitGroupToCards(menuNode.id),
-                  },
-                  {
-                    id: 'group-select-inside',
-                    icon: 'selectInside',
-                    label: tr('选中内部卡片', 'Select contained cards'),
-                    disabled: !count || Boolean(menuNode.collapsed),
-                    onSelect: () => selectGroupContents(menuNode.id),
-                  },
-                  {
-                    id: 'group-inspector',
-                    icon: 'inspector',
-                    label: tr('打开分组详情', 'Open group details'),
-                    shortcut: 'I',
-                    onSelect: () => { selectNode(menuNode.id); openInspector(); },
-                  },
-                ],
-                [
-                  {
-                    id: 'group-unpack',
-                    icon: 'unpack',
-                    label: tr('拆包为想法卡片', 'Unpack to idea card'),
-                    onSelect: () => unpackGroupToCard(menuNode.id),
-                  },
-                  {
-                    id: 'group-ungroup',
-                    icon: 'ungroup',
-                    label: tr('解散分组框（保留卡片）', 'Ungroup (keep cards)'),
-                    shortcut: 'Ctrl+⇧+G',
-                    onSelect: () => deleteSelection(new Set([menuNode.id])),
-                  },
-                  count > 0 && {
-                    id: 'group-delete-all',
-                    icon: 'trash',
-                    label: tr('删除分组及内部卡片', 'Delete group and cards'),
-                    danger: true,
-                    onSelect: () => deleteGroupWithCards(menuNode.id),
-                  },
-                ],
-              ]}
-              onClose={closeMenu}
-            />
-          );
-        }
-
-        const hasSubtree = (graph.descendantCount.get(menuNode.id) || 0) > 0;
-        const inGroup = enclosingGroupsFor(menuNode.id, nodes, nodeSizes).length > 0;
-        const typePill = menuNode.type === 'conversation' ? copy.chat : menuNode.type === 'action' ? copy.action : copy.idea;
-        return (
-          <ContextMenu
-            x={contextMenu.x}
-            y={contextMenu.y}
-            openKey={openKey}
-            ariaLabel={menuNode.title || tr('未命名节点', 'Untitled node')}
-            header={{
-              badgeTone: menuNode.type || 'thought',
-              title: menuNode.title || tr('未命名节点', 'Untitled node'),
-              pill: typePill,
-            }}
-            swatches={{
-              colors: NODE_COLORS,
-              activeValue: menuNode.color || '',
-              labelFor: colorLabel,
-              accentFor: groupAccentColor,
-              ariaLabel: tr('卡片颜色', 'Card color'),
-              onPick: (color) => setNodes((items) => items.map((node) => (node.id === menuNode.id ? { ...node, color } : node))),
-            }}
-            sections={[
-              [
-                {
-                  id: 'node-branch',
-                  icon: 'branch',
-                  label: tr('从这里创建分支', 'Create branch from here'),
-                  onSelect: () => startBranch(menuNode),
-                },
-                {
-                  id: 'node-edit',
-                  icon: 'edit',
-                  label: tr('编辑节点', 'Edit node'),
-                  disabled: !canEditCard(menuNode),
-                  onSelect: () => startEditingNode(menuNode),
-                },
-                {
-                  id: 'node-inspector',
-                  icon: 'inspector',
-                  label: tr('打开卡片详情', 'Open card details'),
-                  shortcut: 'I',
-                  onSelect: () => { selectNode(menuNode.id); openInspector(); },
-                },
-                {
-                  id: 'node-thread',
-                  icon: 'thread',
-                  label: tr('在线程中阅读', 'Read as thread'),
-                  shortcut: 'T',
-                  onSelect: () => { selectNode(menuNode.id); openThread(menuNode); },
-                },
-              ],
-              [
-                {
-                  id: 'node-group',
-                  icon: 'group',
-                  label: tr('放入分组框', 'Wrap in group frame'),
-                  shortcut: 'Ctrl+G',
-                  onSelect: () => createGroupFrame({ explicitIds: selectedIds.has(menuNode.id) ? new Set(selectedIds) : new Set([menuNode.id]) }),
-                },
-                hasSubtree && {
-                  id: 'node-pack-subtree',
-                  icon: 'subtree',
-                  label: tr('将子树转为分组框', 'Wrap subtree in group frame'),
-                  onSelect: () => packSubtreeAsGroup(menuNode.id),
-                },
-                inGroup && {
-                  id: 'node-detach-group',
-                  icon: 'detach',
-                  label: tr('移出分组框', 'Remove from group frame'),
-                  shortcut: 'Ctrl+⇧+G',
-                  onSelect: () => detachFromGroup(menuNode.id),
-                },
-                (hasSubtree || collapsedIds.has(menuNode.id)) && {
-                  id: 'node-collapse',
-                  icon: collapsedIds.has(menuNode.id) ? 'expand' : 'collapse',
-                  label: collapsedIds.has(menuNode.id) ? tr('展开子节点', 'Expand children') : tr('折叠子节点', 'Collapse children'),
-                  onSelect: () => toggleCollapse(menuNode.id),
-                },
-                {
-                  id: 'node-favorite',
-                  icon: menuNode.favorite ? 'starFilled' : 'star',
-                  label: menuNode.favorite ? tr('取消收藏', 'Remove favorite') : tr('收藏', 'Favorite'),
-                  accent: Boolean(menuNode.favorite),
-                  onSelect: () => setNodes((items) => items.map((node) => (node.id === menuNode.id ? { ...node, favorite: !node.favorite } : node))),
-                },
-                {
-                  id: 'node-copy',
-                  icon: 'copy',
-                  label: tr('复制卡片', 'Copy card'),
-                  shortcut: 'Ctrl+C',
-                  onSelect: () => {
-                    if (!selectedIds.has(menuNode.id)) {
-                      setSelectedIds(new Set([menuNode.id]));
-                      setSelectedId(menuNode.id);
-                    }
-                    void copySelectedNodes(new Set([menuNode.id]));
-                  },
-                },
-              ],
-              [
-                {
-                  id: 'node-delete',
-                  icon: 'trash',
-                  label: tr('删除节点', 'Delete node'),
-                  shortcut: 'Del',
-                  danger: true,
-                  onSelect: () => {
-                    setSelectedIds(new Set([menuNode.id]));
-                    setSelectedId(menuNode.id);
-                    deleteSelection(new Set([menuNode.id]));
-                  },
-                },
-              ],
-            ]}
-            onClose={closeMenu}
-          />
-        );
-      })()}
+      <CanvasContextMenus ctx={{
+        contextMenu, closeMenu: () => setContextMenu(null),
+        nodes, nodeSizes, graph, selectedIds, collapsedIds, quickCopy,
+        NODE_COLORS, colorLabel, copy, tr, say,
+        setNodes, setSelectedId, setSelectedIds, setInspectorOpen, setEditingGroupId,
+        setMergeWorkbench, setRemovingRelation, selectNode, createQuickIdea,
+        createGroupFrame, detachFromGroup, deleteSelection, commitRelation,
+        copySelectedNodes, recolorGroup, toggleGroupCollapse, toggleGroupLock,
+        toggleGroupAutoFit, cycleGroupBorderStyle, fitGroupToCards, selectGroupContents,
+        openInspector, openThread, unpackGroupToCard, deleteGroupWithCards,
+        startBranch, startEditingNode, packSubtreeAsGroup, toggleCollapse,
+        enterMobileSelectMode: () => setMobileSelectMode(true),
+        startNewAtPoint: (point) => {
+          if (quickThought) { createQuickIdea(point); return; }
+          const rect = canvasRef.current?.getBoundingClientRect();
+          const vp = targetViewportRef.current;
+          const fallbackPt = rect
+            ? { x: Math.round((rect.width / 2 - vp.x) / vp.zoom - 110), y: Math.round((rect.height * 0.4 - vp.y) / vp.zoom - 45) }
+            : { x: 220, y: 220 };
+          setRootPosition(point || fallbackPt);
+          setSelectedId(null); setSelectedIds(new Set()); setInspectorOpen(false);
+          setRootComposerOpen(true); setDraft(''); setAttachments([]);
+          setExcludedContextIds(new Set()); setContextInspectorOpen(false);
+          window.requestAnimationFrame(() => document.querySelector('.root-composer textarea')?.focus({ preventScroll: true }));
+        },
+      }} />
       {piHistoryNode && <PiHistory node={piHistoryNode} workspace={piHistoryNode.actionWorkspace || piHistoryNode.execution?.workspace || activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || ''} command={agentSettings.pi?.command || ''} tr={tr} onFork={(entryId, text) => forkPiAt(piHistoryNode, entryId, text)} onClose={() => setPiHistoryNode(null)} />}
       {piImportOpen && <Suspense fallback={null}><PiSessionImport tr={tr} workspace={actionWorkspace || activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || ''} onImport={importPiSession} onClose={() => setPiImportOpen(false)} /></Suspense>}
       {compareGroupOpen && <Suspense fallback={null}><CompareView cards={nodes.filter((node) => node.compareGroup === compareGroupOpen).sort((x, y) => String(x.variant).localeCompare(String(y.variant)))} tr={tr} runnerLabels={AGENT_LABELS} applyAgentChanges={applyAgentChanges} onClose={() => setCompareGroupOpen(null)} notify={notify} /></Suspense>}
-      {editingRelation && <div className={`relation-editor-popover ${relationEditorClosing ? 'closing' : ''}`}><span>{tr('正在编辑','Editing ')}{editingRelation.type === 'merge' ? tr('合并','merge') : tr('引用','reference')}{tr('连线',' link')}</span><div>{[['reference',tr('引用','Reference')],['merge',tr('合并','Merge')]].map(([type,label]) => <button key={type} className={editingRelation.type === type ? 'active' : ''} onClick={() => { commitRelation(editingRelation.sourceId, editingRelation.targetId, type); setEditingRelation({ ...editingRelation, type }); }}>{label}</button>)}<button className="remove" onClick={() => { const relation = { ...editingRelation }; closeRelationEditor(() => { setRemovingRelation(relation); window.setTimeout(() => { setNodes((items) => items.map((node) => node.id === relation.sourceId ? { ...node, relations: (node.relations || []).filter((item) => item.targetId !== relation.targetId) } : node)); setRemovingRelation(null); }, 210); }); }}>{tr('删除','Delete')}</button></div><button className="relation-cancel" onClick={() => closeRelationEditor()}>{tr('完成','Done')}</button></div>}
-      {mergeWorkbench && selectedIds.size > 1 && <section className="merge-workbench"><header><div><small>{tr("合并工作台","Merge workspace")}</small><strong>{tr(`${selectedIds.size} 个节点将作为显式上下文`,`${selectedIds.size} nodes will be explicit context`)}</strong></div><button onClick={() => setMergeWorkbench(false)}>×</button></header><div className="merge-goals">{['综合结论','并列比较','找出冲突','制定行动'].map((goal) => <button key={goal} className={mergeGoal === goal ? 'active' : ''} onClick={() => setMergeGoal(goal)}>{mergeGoalLabel(goal)}</button>)}</div><div className="merge-items">{[...selectedIds].map((id, index) => { const node = nodes.find((item) => item.id === id); return node && <span key={id}><i>{index + 1}</i>{node.title}</span>; })}</div><footer><small>{tr("第一个选中节点为起点；其余节点只会附加到这一次新分支的上下文，不会改写原节点关系。","The first node is the starting point. Other nodes add context to this branch only; existing links stay unchanged.")}</small><button onClick={() => { const ids = [...selectedIds]; const sourceId = selectedId && ids.includes(selectedId) ? selectedId : ids[0]; const source = nodes.find((node) => node.id === sourceId); const mergeRelations = ids.filter((id) => id !== sourceId).map((targetId, index) => ({ id: `merge-${Date.now()}-${index}`, targetId, type: 'merge' })); setPendingContextRelations(mergeRelations); setMergeWorkbench(false); setNodeType('conversation'); setDraft(tr(`请基于已合并的 ${ids.length} 个节点，${mergeGoal}。`,`Based on the ${ids.length} merged nodes: ${mergeGoalLabel(mergeGoal)}.`)); if (source) startBranch(source, { preservePendingContext: true }); }}>{tr("创建合并分支","Create merged branch")}</button></footer></section>}
+      {editingRelation && (
+        <RelationEditorPopover
+          editingRelation={editingRelation}
+          closing={relationEditorClosing}
+          onChangeType={(type) => {
+            commitRelation(editingRelation.sourceId, editingRelation.targetId, type);
+            setEditingRelation({ ...editingRelation, type });
+          }}
+          onRemove={() => {
+            const relation = { ...editingRelation };
+            closeRelationEditor(() => {
+              setRemovingRelation(relation);
+              window.setTimeout(() => {
+                setNodes((items) => items.map((node) => node.id === relation.sourceId ? { ...node, relations: (node.relations || []).filter((item) => item.targetId !== relation.targetId) } : node));
+                setRemovingRelation(null);
+              }, 210);
+            });
+          }}
+          onDone={() => closeRelationEditor()}
+          tr={tr}
+        />
+      )}
+      {mergeWorkbench && selectedIds.size > 1 && (
+        <MergeWorkbench
+          selectedIds={selectedIds}
+          selectedId={selectedId}
+          nodes={nodes}
+          mergeGoal={mergeGoal}
+          setMergeGoal={setMergeGoal}
+          mergeGoalLabel={mergeGoalLabel}
+          onClose={() => setMergeWorkbench(false)}
+          onCreateMergedBranch={(primaryId) => {
+            const ids = [...selectedIds];
+            const sourceId = primaryId && ids.includes(primaryId) ? primaryId : ids[0];
+            const source = nodes.find((node) => node.id === sourceId);
+            const mergeRelations = ids.filter((id) => id !== sourceId).map((targetId, index) => ({ id: `merge-${Date.now()}-${index}`, targetId, type: 'merge' }));
+            setPendingContextRelations(mergeRelations);
+            setMergeWorkbench(false);
+            setNodeType('conversation');
+            setDraft(tr(`请基于已合并的 ${ids.length} 个节点，${mergeGoal}。`, `Based on the ${ids.length} merged nodes: ${mergeGoalLabel(mergeGoal)}.`));
+            if (source) startBranch(source, { preservePendingContext: true });
+          }}
+          tr={tr}
+        />
+      )}
 
-      {threadLeafId && threadIdx && <ThreadView index={threadIdx} leafId={threadLeafId} focusId={threadFocusId} composerFrom={branchingFrom && !composerClosing ? branchingFrom : null} canAsk={!quickThought} tr={tr} statusLabel={statusLabel} language={uiLanguage} onSelect={pickThreadLine} onBranch={(node) => startBranch(node)} onLocate={locateOnCanvas} onCopy={copyThreadText} onStop={stopThreadCard} onClose={closeThread} />}
+      {threadLeafId && threadIdx && (
+        <SurfaceErrorBoundary variant="panel" resetKey={threadLeafId} tr={tr} onClose={closeThread}>
+          <ThreadView index={threadIdx} leafId={threadLeafId} focusId={threadFocusId} composerFrom={branchingFrom && !composerClosing ? branchingFrom : null} canAsk={!quickThought} tr={tr} statusLabel={statusLabel} language={uiLanguage} onSelect={pickThreadLine} onBranch={(node) => startBranch(node)} onLocate={locateOnCanvas} onCopy={copyThreadText} onStop={stopThreadCard} onClose={closeThread} />
+        </SurfaceErrorBoundary>
+      )}
       {inspectorOpen && selected && selectedIds.size === 1 ? (
-        <Inspector ctx={{
-          selected, nodes, activePath, activeCanvas, closing: inspectorClosing, uiLanguage,
-          tr, say, text, copy, statusLabel, systemText, canEditCard, NODE_COLORS, colorLabel,
-          model, setModel, modelOptions, retryGeneration, stopGeneration, stopAgentJob, approveAction: () => approveAction(), openWorkspaceDirectory,
-          editingNode, editDraft, setEditDraft, startEditingNode: () => startEditingNode(), saveNodeEdit, cancelEdit: () => setEditingNode(false),
-          setNodes, selectNode, startBranch,
-          askAnotherAngle: () => { setNodeType('conversation'); setDraft(tr(`请使用另一个角度重新回答：${selected?.content || ''}`,`Answer from another angle: ${selected?.content || ''}`)); startBranch(selected); },
-          continueAction: () => { setNodeType('action'); setActionRunner(selected.actionRunner || 'codex'); setDraft(tr('继续这个任务：','Continue this task:')); startBranch(selected); },
-          linkType, setLinkType, linkingFrom, setLinkingFrom,
-          mindMapState, setMindMapState, generateMindMapSuggestions, addMindMapSuggestions,
-          deletionIds, deletingIds, deleteSelection: () => deleteSelection(), onClose: closeInspector,
-          onOpenSettings: () => { setSettingsSection('models'); openSettings(); },
-          titleExpanded: inspectorTitleExpanded, setTitleExpanded: setInspectorTitleExpanded, applyAgentChanges,
-          groupCardCount: isGroupNode(selected) ? containedCardCount(selected, nodes, nodeSizes) : 0,
-          fitGroupToCards, selectGroupContents, deleteGroupWithCards,
-          toggleGroupCollapse, toggleGroupLock, toggleGroupAutoFit, unpackGroupToCard,
-        }} />
+        <SurfaceErrorBoundary variant="panel" resetKey={selected.id} tr={tr} onClose={closeInspector}>
+          <Inspector ctx={{
+            selected, nodes, activePath, activeCanvas, closing: inspectorClosing, uiLanguage,
+            tr, say, text, copy, statusLabel, systemText, canEditCard, NODE_COLORS, colorLabel,
+            model, setModel, modelOptions, retryGeneration, stopGeneration, stopAgentJob, approveAction: () => approveAction(), openWorkspaceDirectory,
+            editingNode, editDraft, setEditDraft, startEditingNode: () => startEditingNode(), saveNodeEdit, cancelEdit: () => setEditingNode(false),
+            setNodes, selectNode, startBranch,
+            askAnotherAngle: () => { setNodeType('conversation'); setDraft(tr(`请使用另一个角度重新回答：${selected?.content || ''}`,`Answer from another angle: ${selected?.content || ''}`)); startBranch(selected); },
+            continueAction: () => { setNodeType('action'); setActionRunner(selected.actionRunner || 'codex'); setDraft(tr('继续这个任务：','Continue this task:')); startBranch(selected); },
+            linkType, setLinkType, linkingFrom, setLinkingFrom,
+            mindMapState, setMindMapState, generateMindMapSuggestions, addMindMapSuggestions,
+            deletionIds, deletingIds, deleteSelection: () => deleteSelection(), onClose: closeInspector,
+            onOpenSettings: () => { setSettingsSection('models'); openSettings(); },
+            titleExpanded: inspectorTitleExpanded, setTitleExpanded: setInspectorTitleExpanded, applyAgentChanges,
+            groupCardCount: isGroupNode(selected) ? containedCardCount(selected, nodes, nodeSizes) : 0,
+            fitGroupToCards, selectGroupContents, deleteGroupWithCards,
+            toggleGroupCollapse, toggleGroupLock, toggleGroupAutoFit, unpackGroupToCard,
+          }} />
+        </SurfaceErrorBoundary>
       ) : selected && selectedIds.size === 1 ? <button className="open-inspector" aria-label={tr('打开卡片详情','Open card details')} title={`${tr('打开卡片详情','Open card details')} (I)`} onClick={openInspector}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button> : null}
+      {!inspectorOpen && !threadLeafId && !branchSource && !rootComposerOpen && !editingNode && !quickEditor && !canvasMenuOpen && !searchOpen && !libraryOpen && !settingsOpen && !contextMenu && !toolsOpen && !notificationsOpen && !kbOpen && (
+        <MobileDock
+          selected={selected}
+          selectedIds={selectedIds}
+          selectedCount={selectedIds.size}
+          nodesCount={nodes.length}
+          quickThought={quickThought}
+          quickCopy={quickCopy}
+          mobileSelectMode={mobileSelectMode}
+          onToggleSelectMode={() => setMobileSelectMode((on) => !on)}
+          onExitSelectMode={() => { setMobileSelectMode(false); clearSelection(); }}
+          onGroupSelection={() => { createGroupFrame({ explicitIds: new Set(selectedIds) }); setMobileSelectMode(false); }}
+          onMergeSelection={() => { setMobileSelectMode(false); setMergeWorkbench(true); }}
+          toggleGroupCollapse={toggleGroupCollapse}
+          zoomToGroup={zoomToGroup}
+          openInspector={openInspector}
+          openThread={openThread}
+          toggleThread={toggleThread}
+          createRelativeIdea={createRelativeIdea}
+          startBranch={startBranch}
+          openQuickMenu={openQuickMenu}
+          setContextMenu={setContextMenu}
+          onStartNew={() => {
+            const rect = canvasRef.current?.getBoundingClientRect();
+            const vp = targetViewportRef.current;
+            const cx = rect ? (rect.width / 2 - vp.x) / vp.zoom - 70 : 120;
+            const cy = rect ? (rect.height * 0.42 - vp.y) / vp.zoom - 24 : 120;
+            if (quickThought) {
+              createQuickIdea({ x: cx, y: cy });
+              return;
+            }
+            const lowestY = nodes.length ? Math.max(...nodes.map((n) => n.y + (nodeSizes.get(n.id)?.height || n.manualHeight || 96))) : null;
+            const nextPos = lowestY != null
+              ? { x: Math.round(nodes[0]?.x ?? cx), y: Math.round(lowestY + 28) }
+              : { x: Math.round(cx), y: Math.round(cy) };
+            setRootPosition(nextPos);
+            setSelectedId(null); setSelectedIds(new Set()); setInspectorOpen(false);
+            setRootComposerOpen(true); setDraft(''); setAttachments([]);
+            setExcludedContextIds(new Set()); setContextInspectorOpen(false);
+            window.requestAnimationFrame(() => document.querySelector('.root-composer textarea')?.focus({ preventScroll: true }));
+          }}
+          onToggleSearch={() => {
+            toggleFloatingPanel('search', searchOpen, setSearchOpen);
+            setCanvasMenuOpen(false);
+            setLibraryOpen(false);
+          }}
+          tr={tr}
+          say={say}
+          text={text}
+        />
+      )}
       {deleteUndo && deleteUndo.atNodes===nodes && <div className="undo-toast"><span>{deleteUndo.sliced?quickCopy.sliced:tr(`已删除 ${deleteUndo.nodes.length} 个节点`,`${deleteUndo.nodes.length} nodes deleted`)}</span><button onClick={undoDelete}>{tr('撤销','Undo')} <small>Ctrl Z</small></button></div>}
-      {searchOpen && <section className="search-panel"><div className="search-input"><span>⌕</span><input autoFocus value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={text('searchPlaceholder')} /><small>Esc</small></div><div className="search-results">{searchResults.length ? searchResults.map((node) => <button key={node.id} onClick={() => focusSearchResult(node)}><span className={`result-dot ${node.type}`} /><div><strong>{node.title}</strong><small>{node.prompt || node.content}</small></div><em>{node.model || copy.idea}</em></button>) : <p>{text('noResults')}</p>}</div><footer>{searchResults.length} {text('results')} · Ctrl K</footer></section>}
-      {libraryOpen && <section className="library-panel"><header><div><span>{text('currentCanvas')}</span><h2>{text('library')}</h2></div><button aria-label={text('close')} onClick={() => closeFloatingPanel('library', setLibraryOpen)}>×</button></header><div className="library-upload"><button onClick={() => libraryUploadRef.current?.click()}>{text('uploadCurrent')}</button><input ref={libraryUploadRef} type="file" multiple hidden onChange={(event) => { addAttachments(event); if (nodes.length && !branchSource) setRootComposerOpen(true); }} /><span>{tr('图片、PDF、文本、代码及常见文件','Images, PDFs, text, code, and common files')}</span></div><div className="library-list">{libraryItems.length ? libraryItems.map((item) => <article key={`${item.nodeId || 'draft'}-${item.id}`}><button className="library-preview" onClick={() => openLibraryItem(item)}>{item.dataUrl?.startsWith('data:image/') ? <img src={item.dataUrl} alt="" /> : <span>{item.name.split('.').pop()?.slice(0, 5).toUpperCase() || 'FILE'}</span>}</button><div><strong>{item.name}</strong><small>{item.nodeTitle} · {Math.max(1, Math.ceil((item.size || item.text?.length || 0) / 1024))} KB</small></div><div className="library-actions">{item.nodeId && <button onClick={() => { focusSearchResult(nodes.find((node) => node.id === item.nodeId)); closeFloatingPanel('library', setLibraryOpen); }}>{tr('定位','Locate')}</button>}<button onClick={() => addLibraryItemToInput(item)}>{tr('使用','Use')}</button><button className="remove" onClick={() => removeLibraryItem(item)}>{tr('移除','Remove')}</button></div></article>) : <p>{text('libraryEmpty')}</p>}</div><footer>{libraryItems.length} {tr('项资料','items')} · {tr('文件随当前画布保存','Files are saved with the current canvas')}</footer></section>}
-      {minimapOpen && <section className={`minimap ${inspectorOpen && selected ? 'with-inspector' : ''}`} onPointerDown={navigateMiniMap} aria-label={text('minimap')}><div className="minimap-stage">{sortNodesForRender(visibleNodes, nodeSizes).map((node) => { const box = visualGroupRect(node, nodeSizes); return <i key={node.id} className={`${isGroupNode(node) ? 'group' : ''} ${node.collapsed ? 'collapsed' : ''} ${selectedIds.has(node.id) ? 'selected' : ''}`} style={{ left: `${((box.x - miniBounds.minX) / miniBounds.width) * 100}%`, top: `${((box.y - miniBounds.minY) / miniBounds.height) * 100}%`, width: `${Math.max(3, (box.width / miniBounds.width) * 100)}%`, height: `${Math.max(3, (box.height / miniBounds.height) * 100)}%` }} />; })}</div><span>{text('navigate')}</span></section>}
+      {searchOpen && <SearchPanel searchQuery={searchQuery} setSearchQuery={setSearchQuery} searchResults={searchResults} focusSearchResult={focusSearchResult} onClose={() => closeFloatingPanel('search', setSearchOpen)} copy={copy} text={text} />}
+      {libraryOpen && <LibraryPanel libraryItems={libraryItems} libraryUploadRef={libraryUploadRef} nodes={nodes} branchSource={branchSource} addAttachments={addAttachments} setRootComposerOpen={setRootComposerOpen} openLibraryItem={openLibraryItem} focusSearchResult={focusSearchResult} addLibraryItemToInput={addLibraryItemToInput} removeLibraryItem={removeLibraryItem} onClose={() => closeFloatingPanel('library', setLibraryOpen)} tr={tr} text={text} />}
+      {minimapOpen && <CanvasMiniMap visibleNodes={visibleNodes} nodeSizes={nodeSizes} selectedIds={selectedIds} miniBounds={miniBounds} withInspector={Boolean(inspectorOpen && selected)} onNavigate={navigateMiniMap} text={text} />}
       {confirmDialog && <ConfirmDialog title={confirmDialog.title} message={confirmDialog.message} actions={confirmDialog.actions} onAnswer={answerConfirm} />}
       {settingsOpen && (
         <SettingsDialog
@@ -5363,13 +5832,14 @@ function App() {
             { id: 'notifications', label: tr('通知','Notifications') },
             { id: 'plugins', label: tr('插件','Plugins') },
             ...(comicPlugin.settingsSection ? [comicPlugin.settingsSection] : []),
+            { id: 'cloud', label: say('个人云端','Personal Cloud') },
             { id: 'project', label: text('projectData') },
             { id: 'about', label: tr('关于','About') },
           ]}
         >
           {settingsSection === 'models' && <ModelConnectionsPanel cloudProfiles={cloudProfiles} setCloudProfiles={setCloudProfiles} localProfiles={localProfiles} setLocalProfiles={setLocalProfiles} chatModel={model} setChatModel={setModel} defaultChatModel={defaultChatModel} makeDefaultChatModel={makeDefaultChatModel} tr={tr}
             testLocal={async (endpoint) => { try { const found = await listOllamaModels(endpoint); return found.length ? tr(`已连接 · 检测到 ${found.length} 个模型`,`Connected · ${found.length} models detected`) : tr('已连接 · 尚未安装模型',"Connected · No models installed"); } catch (error) { return tr(`连接失败：${error.message}`,`Could not connect: ${error.message}`); } }} />}
-          {settingsSection === 'appearance' && <Suspense fallback={null}><AppearancePanel theme={theme} onThemeChange={setTheme} language={uiLanguage} onLanguageChange={setUiLanguage} languages={UI_LANGUAGES} previewEnabled={previewEnabled} onPreviewChange={setPreviewEnabled} canvasHints={canvasHints} onCanvasHintsChange={setCanvasHints} customTheme={customTheme} onCustomThemeChange={setCustomTheme} text={text} copy={copy} tr={tr} /></Suspense>}
+          {settingsSection === 'appearance' && <Suspense fallback={null}><AppearancePanel theme={theme} onThemeChange={setTheme} language={uiLanguage} onLanguageChange={selectUiLanguage} languages={UI_LANGUAGES} previewEnabled={previewEnabled} onPreviewChange={setPreviewEnabled} canvasHints={canvasHints} onCanvasHintsChange={setCanvasHints} customTheme={customTheme} onCustomThemeChange={setCustomTheme} text={text} copy={copy} tr={tr} /></Suspense>}
           {settingsSection === 'agents' && <Suspense fallback={null}><AgentsPanel enabled={enabledAgents} onToggle={toggleAgent} settings={agentSettings} onSettingChange={(runner, patch) => setAgentSettings((current) => ({ ...current, [runner]: { ...current[runner], ...patch } }))} detection={agentDetection} onRedetect={detectAgents} piInfo={piInfo} piLevels={piLevels} piResources={piResources} onReloadPi={loadPiInfo} systemNotifications={systemNotifications} onSystemNotificationsChange={changeSystemNotifications} workspaceConfig={workspaceConfig} onSaveWorkspace={saveDefaultWorkspace} onPickWorkspace={pickDefaultWorkspace} tr={tr} /></Suspense>}
           {settingsSection === 'comic' && comicPlugin.renderSettings()}
           {settingsSection === 'notifications' && (
@@ -5397,6 +5867,68 @@ function App() {
                     <Switch checked={!unavailable && plugins.isEnabled(id)} onChange={(value) => { if (!unavailable) plugins.setEnabled(id, value); }} label={info[0]} onLabel={text('enabled')} offLabel={text('disabled')} />
                   </Row>;
                 })}
+              </Group>
+            </Page>
+          )}
+          {settingsSection === 'cloud' && (
+            <Page
+              title={say('个人云端','Personal Cloud')}
+              description={say('在不同设备间同步你的画布、查看历史版本或导出完整云端备份。','Sync canvases across devices, browse version history, or download full cloud backups.')}
+            >
+              <Group>
+                <Row
+                  title={cloudState.user ? `${say('当前账号：','Signed in as ')}${cloudState.user.username}` : say('未登录云端账号','Not signed in')}
+                  hint={
+                    cloudState.user
+                      ? `${cloudState.status || say('已登录','Signed in')} · ${say(`共 ${(cloudState.documents || []).filter((d) => !d.deleted).length} 张云端画布`, `${(cloudState.documents || []).filter((d) => !d.deleted).length} cloud canvases`)}`
+                      : say('登录后可跨设备同步画布、一键上传本地画布并保留历史版本。','Sign in to sync canvases across devices with version history.')
+                  }
+                >
+                  {cloudState.user && (
+                    <Status tone={/冲突|失败|过期|不可用|Conflict|failed|expired|unavailable/i.test(cloudState.status || '') ? 'error' : 'ok'}>
+                      {cloudState.status || say('已登录','Signed in')}
+                    </Status>
+                  )}
+                  <Button
+                    kind="primary"
+                    onClick={() => {
+                      closeSettings();
+                      cloudActionsRef.current?.openPanel?.();
+                    }}
+                  >
+                    {cloudState.user ? say('打开个人云空间','Open Personal Cloud') : say('登录 / 注册','Sign in')}
+                  </Button>
+                </Row>
+                {cloudState.user && (
+                  <Row
+                    title={say('自动同步本地画布','Auto-sync local canvases')}
+                    hint={say('开启后，新建或编辑本地画布会自动上传到个人云空间。','Automatically upload new or edited local canvases to Personal Cloud.')}
+                  >
+                    <Switch
+                      checked={Boolean(cloudState.autoSync)}
+                      onChange={() => cloudActionsRef.current?.toggleAutoSync?.()}
+                      label={say('自动同步本地画布','Auto-sync local canvases')}
+                      onLabel={text('enabled')}
+                      offLabel={text('disabled')}
+                    />
+                  </Row>
+                )}
+                {cloudState.user && localUploadCandidates.length > 0 && (
+                  <Row
+                    title={say('上传本地画布','Upload local canvases')}
+                    hint={say(`检测到 ${localUploadCandidates.length} 张尚未关联云端的本地画布。`, `${localUploadCandidates.length} unlinked local canvases ready to upload.`)}
+                  >
+                    <Button
+                      onClick={() => {
+                        closeSettings();
+                        cloudActionsRef.current?.openPanel?.();
+                        cloudActionsRef.current?.uploadAllLocal?.();
+                      }}
+                    >
+                      {say(`上传全部本地画布 (${localUploadCandidates.length})`, `Upload all local (${localUploadCandidates.length})`)}
+                    </Button>
+                  </Row>
+                )}
               </Group>
             </Page>
           )}
@@ -5433,5 +5965,16 @@ function App() {
 }
 
 const appRoot = createRoot(document.getElementById('root'));
-appRoot.render(<App />);
+const bootLocale = readUiLanguage();
+const renderApp = () => appRoot.render(<AppErrorBoundary><App /></AppErrorBoundary>);
+if (bootLocale !== 'zh-CN' && bootLocale !== 'en') {
+  void loadLocalePack(getTranslations(), bootLocale).finally(renderApp);
+} else {
+  renderApp();
+}
 if (import.meta.hot) import.meta.hot.dispose(() => appRoot.unmount());
+if (!import.meta.env.DEV && !window.wonderfulWindow && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  });
+}

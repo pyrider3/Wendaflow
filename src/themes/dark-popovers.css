@@ -1,34 +1,34 @@
 /* Floating menus and swatches that were still light-only on dark themes. */
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) {
+:root[data-theme][data-tone="dark"] {
   --pop-bg: var(--dark-panel); --pop-text: var(--dark-text); --pop-muted: var(--dark-muted);
   --pop-border: var(--dark-border); --pop-hover: color-mix(in srgb, var(--dark-accent) 16%, transparent);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   :is(.line-selection-menu, .relation-popover, .relation-editor-popover, .relation-drag-tip) {
   background: var(--pop-bg); color: var(--pop-text); border-color: var(--pop-border);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.5); backdrop-filter: none;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   :is(.line-selection-menu, .relation-popover, .relation-editor-popover) :is(strong, small, span, label, p) {
   color: var(--pop-muted);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   :is(.line-selection-menu, .relation-popover, .relation-editor-popover) button {
   color: var(--pop-text);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   :is(.line-selection-menu, .relation-popover, .relation-editor-popover) button:hover:not(:disabled) {
   background: var(--pop-hover);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   :is(.line-selection-menu, .relation-popover, .relation-editor-popover) button.danger {
   color: #ff9a90;
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   :is(.line-selection-menu, .relation-popover, .relation-editor-popover) button.danger:hover:not(:disabled) {
   background: rgba(255, 120, 108, 0.16);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   :is(.relation-popover, .relation-editor-popover) button:disabled {
   color: var(--pop-muted); opacity: 0.55;
 }
@@ -36,14 +36,14 @@
 /* Card colours: low-chroma pastels (#edf7f1 sage, #eef6ff sky) lose their hue to `none` (0° red)
    in Chromium's `oklch(from ...)` relative color conversion. Use explicit dark-safe accents so
    every swatch and coloured card keeps its true hue on dark surfaces. */
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .ix-swatch:not(.plain) {
+:root[data-theme][data-tone="dark"] .ix-swatch:not(.plain) {
   background: var(--swatch-dark, var(--swatch));
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .ix-swatch.active:not(.plain) {
+:root[data-theme][data-tone="dark"] .ix-swatch.active:not(.plain) {
   box-shadow: 0 0 0 2px var(--sx-bg), 0 0 0 4px var(--sx-accent);
 }
-:root:is([data-theme="contrast-black"], [data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"])
+:root[data-theme][data-tone="dark"]
   :is(.node.colored, article.node[style*="--node-tint"]) {
   background: color-mix(in srgb, var(--node-accent, var(--node-tint)) 28%, var(--dark-panel)) !important;
   border-color: color-mix(in srgb, var(--node-accent, var(--node-tint)) 52%, var(--dark-border));

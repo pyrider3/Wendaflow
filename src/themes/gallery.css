@@ -50,7 +50,7 @@
   --g-swatch: linear-gradient(135deg, #fbf4e6 35%, #f0b46a 70%, #d98a6a);
 }
 
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) { color-scheme: dark;
+:root[data-theme-kind="gallery"][data-tone="dark"] { color-scheme: dark;
   --dark-panel: var(--g-panel); --dark-control: var(--g-raised); --dark-border: var(--g-edge);
   --dark-text: var(--g-text); --dark-muted: var(--g-muted); --dark-active: var(--g-sel-bg); --dark-accent: var(--g-accent);
   --card-selection-surface: var(--g-sel-bg); --card-selection-gap: var(--g-bg);
@@ -58,22 +58,22 @@
   --workspace-muted: var(--g-muted); --workspace-border: var(--g-edge); --workspace-hover: var(--g-raised);
   --workspace-active: var(--g-sel-bg); --workspace-accent: var(--g-accent);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) {
+:root[data-theme-kind="gallery"] {
   --card-selection: var(--g-sel); --ui-focus: var(--g-accent); --ui-muted: var(--g-muted);
 }
-:root:is([data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="bauhaus"], [data-theme="custom"][data-tone="light"]) {
+:root[data-theme-kind="gallery"][data-tone="light"] {
   color-scheme: light; --card-selection-surface: var(--g-sel-bg); --card-selection-gap: var(--g-bg);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) :is(.sx, .app-shell) {
+:root[data-theme-kind="gallery"] :is(.sx, .app-shell) {
   --sx-bg: var(--g-panel); --sx-side: var(--g-bg); --sx-raised: var(--g-raised); --sx-sunken: var(--g-bg);
   --sx-line: var(--g-edge); --sx-line-strong: var(--g-node-bd); --sx-text: var(--g-text); --sx-muted: var(--g-muted);
   --sx-accent: var(--g-accent); --sx-accent-ink: var(--g-ink);
   --sx-accent-soft: color-mix(in srgb, var(--g-accent) 16%, var(--g-panel));
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) .app-shell {
+:root[data-theme-kind="gallery"] .app-shell {
   background: var(--g-bg); color: var(--g-text);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) .canvas {
+:root[data-theme-kind="gallery"] .canvas {
   background-color: var(--g-bg); color: var(--g-text);
   background-image:
     radial-gradient(var(--g-dot) 0.8px, transparent 1px),
@@ -81,20 +81,20 @@
     radial-gradient(ellipse at 12% 88%, var(--g-glow2), transparent 55%);
   background-size: 24px 24px, 100% 100%, 100% 100%;
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) .node {
+:root[data-theme-kind="gallery"] .node {
   background: var(--g-node); color: var(--g-text); border: 1px solid var(--g-node-bd);
   box-shadow: 0 10px 30px color-mix(in srgb, var(--g-sel) 10%, transparent), inset 0 1px 0 #ffffff14;
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) :is(.node h2, .node p, .markdown-content) {
+:root[data-theme-kind="gallery"] :is(.node h2, .node p, .markdown-content) {
   color: var(--g-text);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) .connection {
+:root[data-theme-kind="gallery"] .connection {
   stroke: var(--g-line);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) :is(.canvas-tabs button, .quiet-button, .rail-button, .composer, .agent-config-popover) {
+:root[data-theme-kind="gallery"] :is(.canvas-tabs button, .quiet-button, .rail-button, .composer, .agent-config-popover) {
   background: var(--g-panel); border-color: var(--g-edge); color: var(--g-text);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) :is(button, input, select, textarea) {
+:root[data-theme-kind="gallery"] :is(button, input, select, textarea) {
   color: inherit;
 }
 .theme-presets i[data-swatch="aurora"] { background: #07131a linear-gradient(135deg, #07131a 30%, #1fd1a4 62%, #8a5cff); }
@@ -115,26 +115,26 @@
     radial-gradient(ellipse at 8% 95%, var(--g-glow2), transparent 50%);
 }
 /* Card controls: the shared `button { color: inherit }` above must not wash out their icons. */
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) :is(.node .fork-button, .node .collapse-button, .node .relation-handle) {
+:root[data-theme-kind="gallery"] :is(.node .fork-button, .node .collapse-button, .node .relation-handle) {
   background: var(--g-raised); border-color: var(--g-node-bd); color: var(--g-accent);
   box-shadow: 0 4px 14px color-mix(in srgb, var(--g-bg) 60%, transparent);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="sakura"], [data-theme="lavender"], [data-theme="dune"], [data-theme="moonstone"], [data-theme="fog"], [data-theme="notebook"], [data-theme="inkline"], [data-theme="float"], [data-theme="blueprint"], [data-theme="sticky"], [data-theme="inkwash"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="bauhaus"], [data-theme="neon"], [data-theme="custom"]) .node .fork-button.armed {
+:root[data-theme-kind="gallery"] .node .fork-button.armed {
   background: var(--g-accent); border-color: var(--g-accent); color: var(--g-ink);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .branch-intents button {
+:root[data-theme-kind="gallery"][data-tone="dark"] .branch-intents button {
   background: var(--g-raised); border-color: var(--g-edge); color: var(--g-muted);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .open-inspector {
+:root[data-theme-kind="gallery"][data-tone="dark"] .open-inspector {
   background: var(--g-raised); border-color: var(--g-edge); color: var(--g-muted);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .parallel-models button {
+:root[data-theme-kind="gallery"][data-tone="dark"] .parallel-models button {
   background: var(--g-raised); border-color: var(--g-edge); color: var(--g-muted);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .parallel-models button.selected {
+:root[data-theme-kind="gallery"][data-tone="dark"] .parallel-models button.selected {
   background: color-mix(in srgb, var(--g-accent) 22%, var(--g-raised)); border-color: var(--g-accent); color: var(--g-text);
 }
-:root:is([data-theme="aurora"], [data-theme="dusk"], [data-theme="ocean"], [data-theme="obsidian"], [data-theme="blueprint"], [data-theme="terminal"], [data-theme="chalkboard"], [data-theme="coffee"], [data-theme="neon"], [data-theme="custom"][data-tone="dark"]) .attachment-chips button {
+:root[data-theme-kind="gallery"][data-tone="dark"] .attachment-chips button {
   background: var(--g-raised); border-color: var(--g-edge); color: var(--g-text);
 }
 

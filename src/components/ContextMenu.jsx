@@ -107,6 +107,12 @@ function MenuIcon({ name }) {
           <path d="M2.8 4.2h4v3.2h-4ZM9.2 4.2h4v3.2h-4ZM2.8 9.2h4v3.2h-4ZM9.4 11h4M11.4 9v4" />
         </svg>
       );
+    case "marquee":
+      return (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="2.6" y="2.6" width="10.8" height="10.8" rx="2.2" strokeDasharray="3 2.2" />
+        </svg>
+      );
     case "unpack":
       return (
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -233,25 +239,42 @@ export function ContextMenu({
     const anchor = anchorRef.current;
     if (!pop) return undefined;
 
+    const mobilePopover = typeof window !== "undefined" && window.innerWidth <= 700;
+    if (mobilePopover) {
+      pop.dataset.mobilePopover = "true";
+      pop.dataset.manualPos = "true";
+      pop.style.removeProperty("position-anchor");
+    } else {
+      delete pop.dataset.mobilePopover;
+    }
+
     const supportsAnchor =
+      !mobilePopover &&
       typeof CSS !== "undefined" &&
       typeof CSS.supports === "function" &&
       CSS.supports("position-area", "block-end");
     const supportsToggleSource =
+      !mobilePopover &&
       typeof ToggleEvent !== "undefined" && "source" in ToggleEvent.prototype;
 
     const applyManualPosition = () => {
       const rect = pop.getBoundingClientRect();
-      const { left, top } = clampMenuPosition(
-        x,
-        y,
-        rect.width || 240,
-        rect.height || 220,
-        window.innerWidth,
-        window.innerHeight,
-      );
-      pop.style.left = `${left}px`;
-      pop.style.top = `${top}px`;
+      const vv = window.visualViewport;
+      const vw = Math.round(vv?.width || window.innerWidth || 1024);
+      const vh = Math.round(vv?.height || window.innerHeight || 768);
+      const vvTop = mobilePopover ? Math.max(0, Math.round(vv?.offsetTop || 0)) : 0;
+      const vvLeft = mobilePopover ? Math.max(0, Math.round(vv?.offsetLeft || 0)) : 0;
+      const menuW = rect.width || (mobilePopover ? 226 : 240);
+      const menuH = rect.height || (mobilePopover ? 240 : 220);
+      const margin = mobilePopover ? 12 : 10;
+      const localX = x - vvLeft;
+      const localY = y - vvTop;
+      const { left, top } = clampMenuPosition(localX, localY, menuW, menuH, vw, vh, margin);
+      const minTop = mobilePopover ? 56 : margin;
+      const maxTop = Math.max(minTop, vh - menuH - (mobilePopover ? 16 : margin));
+      const clampedTop = Math.max(minTop, Math.min(top, maxTop));
+      pop.style.left = `${vvLeft + left}px`;
+      pop.style.top = `${vvTop + clampedTop}px`;
     };
 
     if (supportsPopover && typeof pop.showPopover === "function") {
@@ -272,7 +295,7 @@ export function ContextMenu({
         try { pop.showPopover(); } catch {}
       }
 
-      if (!supportsAnchor) {
+      if (mobilePopover || !supportsAnchor) {
         applyManualPosition();
       } else {
         // Guard against extreme edge cases where anchor positioning could still clamp partially offscreen.
