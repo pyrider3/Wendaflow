@@ -72,3 +72,12 @@ test('resolveThemeAttributes classifies light, dark, base, gallery, and custom t
   assert.deepEqual(resolveThemeAttributes('custom', 'dark'), { theme: 'custom', tone: 'dark', themeKind: 'gallery' });
   assert.deepEqual(resolveThemeAttributes('custom', 'light'), { theme: 'custom', tone: 'light', themeKind: 'gallery' });
 });
+
+test('dark theme fallback button rules stay at zero specificity so styled controls never get outer hover boxes', () => {
+  const presets = fs.readFileSync(new URL('./presets.css', import.meta.url), 'utf8');
+  const gallery = fs.readFileSync(new URL('./gallery.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(presets, /:where\([^)]+\)\s+button\b/);
+  assert.match(presets, /:where\(:root\[data-theme\]\[data-tone="dark"\]\s+button:hover\)/);
+  assert.match(presets, /:where\(:root\[data-theme\]\[data-tone="dark"\]\s+:is\(button,\s*input,\s*select,\s*textarea\)\)/);
+  assert.match(gallery, /:where\(:root\[data-theme-kind="gallery"\]\s+:is\(button,\s*input,\s*select,\s*textarea\)\)/);
+});

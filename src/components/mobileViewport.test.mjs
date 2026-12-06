@@ -175,4 +175,6 @@ test('PWA index.html uses relative sub-path URLs and service worker avoids cachi
   assert.match(html, /href="\.\/wonderful-mark\.svg"/);
   assert.match(sw, /api\|cloud\|v1/);
   assert.match(sw, /request\.mode === "navigate"/);
+  assert.match(sw, /\\\/icons\\\/[\s\S]*manifest\\\.webmanifest\$[\s\S]*networkFirst\(request\)/);
+  assert.doesNotMatch(sw, /\\\/\(assets\|icons\)\\\//);
 });

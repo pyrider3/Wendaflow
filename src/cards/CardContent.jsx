@@ -1,7 +1,7 @@
 import React, { memo, useMemo, useState } from "react";
 import { planSteps } from "../agents/plan-steps.mjs";
 import { RichMarkdown } from "../components/RichMarkdown.jsx";
-import { ComicCardBar } from "../plugins/comic/ComicCardBar.jsx";
+import { ComfyCardBar } from "../plugins/comfyui/ComfyCardBar.jsx";
 import { AgentControls } from "./AgentControls.jsx";
 import { ChangesPanel } from "./ChangesPanel.jsx";
 import { UsageLine } from "./UsageLine.jsx";
@@ -299,8 +299,8 @@ export function CardContent({
           )}
         </div>
       )}
-      {!editing && view.comicTools && node.comic && (
-        <ComicCardBar node={node} actions={actions} tr={tr} stopPointer={stopNonRightDown} />
+      {!editing && view.comfyTools && node.comfy && (
+        <ComfyCardBar node={node} actions={actions} tr={tr} stopPointer={stopNonRightDown} />
       )}
       {node.type === "action" && node.status === "running" && node.actionRunner === "pi" && (
         <AgentControls node={node} tr={tr} respondAgentApproval={respondAgentApproval} steerAgent={steerAgent} switchPiModel={switchPiModel} piModelChoices={piModelChoices} />

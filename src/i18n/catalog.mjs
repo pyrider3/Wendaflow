@@ -2,7 +2,7 @@ import common from './common.mjs';
 import actions from './actions.mjs';
 import settings from './settings.mjs';
 import workflow from './workflow.mjs';
-import comic from '../plugins/comic/i18n.mjs';
+import comfyui from '../plugins/comfyui/i18n.mjs';
 import { locales, compileTemplate, formatTemplate, applyLocaleAliases, localizeKnown, translate } from './core.mjs';
 
 export { locales, compileTemplate, formatTemplate, localizeKnown, translate };
@@ -13,7 +13,7 @@ export function buildCatalog(copy, phrases, complete, extras = []) {
     for (const [key, value] of Object.entries(copy[locale] || {})) if (copy.en[key]) catalog[locale][copy.en[key]] = value;
     Object.assign(catalog[locale], phrases[locale], complete[locale]);
   }
-  for (const section of [common, actions, settings, workflow, comic, ...extras]) {
+  for (const section of [common, actions, settings, workflow, comfyui, ...extras]) {
     for (const line of section.split('\n').filter(line => line.trim())) {
       const row = line.split('|');
       if (row.length !== locales.length + 1 || row.some(value => !value.trim())) throw new Error(`Invalid localization row: ${row[0]}`);

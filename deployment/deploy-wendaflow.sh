@@ -30,7 +30,7 @@ echo "==> public build"
 VITE_WENDAFLOW_PUBLIC=1 VITE_WENDAFLOW_PROXY_URL=/api npx vite build --outDir "$STAGE/release/public" --emptyOutDir >/dev/null
 
 echo "==> source archive (AGPL)"
-git ls-files -co --exclude-standard | grep -vE '^(promo|skills|\.claude)/|\.(mp4|mov|wdf)$' > "$STAGE/files.txt"
+git ls-files -co --exclude-standard | grep -vE '^(promo|skills|\.claude)/|\.(mp4|mov|wdf)$' | while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "$f"; done > "$STAGE/files.txt"
 tar czf "$STAGE/release/public/source.tar.gz" -T "$STAGE/files.txt"
 
 echo "==> backend"

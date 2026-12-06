@@ -1,0 +1,163 @@
+/* ComfyUI plugin: card actions, composer pill, and settings controls */
+.comfy-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-left: 22px;
+}
+
+.comfy-bar button {
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  color: inherit;
+  border-radius: 999px;
+  padding: 4px 11px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.comfy-bar button:hover {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+.comfy-bar button:focus-visible {
+  outline: 2px solid var(--sx-accent, #1b7556);
+  outline-offset: 2px;
+}
+
+.comfy-bar .comfy-stop {
+  border-color: color-mix(in srgb, var(--sx-danger, #c0503a) 45%, transparent);
+  color: var(--sx-danger, #c0503a);
+}
+
+.comfy-bar .generation-progress {
+  margin: 0;
+  font-size: 11px;
+}
+
+.comfy-meta {
+  font-size: 11px;
+  opacity: 0.62;
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: auto;
+}
+
+.comfy-error {
+  flex-basis: 100%;
+  color: var(--sx-danger, #c0503a);
+  font-size: 11px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.comfy-composer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.22));
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.comfy-composer-pill:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.comfy-composer-pill:focus-visible {
+  outline: 2px solid var(--sx-accent, #1b7556);
+  outline-offset: 2px;
+}
+
+.comfy-composer-pill svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.comfy-size {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.comfy-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.comfy-preset-btn {
+  border: 1px solid var(--sx-line-strong, rgba(128, 128, 128, 0.25));
+  background: var(--sx-raised, transparent);
+  color: var(--sx-text, inherit);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.comfy-preset-btn:hover {
+  border-color: var(--sx-accent, #1b7556);
+}
+
+.comfy-preset-btn.active {
+  background: var(--sx-accent-soft, rgba(27, 117, 86, 0.14));
+  border-color: var(--sx-accent, #1b7556);
+  color: var(--sx-accent, #1b7556);
+  font-weight: 600;
+}
+
+.comfy-preset-btn:focus-visible {
+  outline: 2px solid var(--sx-accent, #1b7556);
+  outline-offset: 2px;
+}
+
+.comfy-workflow-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.comfy-workflow-head label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sx-muted);
+}
+
+.comfy-workflow {
+  min-height: 150px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.comfy-workflow-note {
+  padding: 0 18px 8px;
+}
+
+.comfy-workflow-warn {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--sx-danger, #c0503a);
+}

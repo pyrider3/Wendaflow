@@ -94,7 +94,7 @@
 :root[data-theme-kind="gallery"] :is(.canvas-tabs button, .quiet-button, .rail-button, .composer, .agent-config-popover) {
   background: var(--g-panel); border-color: var(--g-edge); color: var(--g-text);
 }
-:root[data-theme-kind="gallery"] :is(button, input, select, textarea) {
+:where(:root[data-theme-kind="gallery"] :is(button, input, select, textarea)) {
   color: inherit;
 }
 .theme-presets i[data-swatch="aurora"] { background: #07131a linear-gradient(135deg, #07131a 30%, #1fd1a4 62%, #8a5cff); }

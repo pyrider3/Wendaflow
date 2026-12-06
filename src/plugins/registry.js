@@ -7,7 +7,7 @@ import { LOCAL_PROXY_URL, PUBLIC_WEB } from '../localProxy.js';
 export const PLUGIN_STORAGE_KEY = 'wendaflow-plugins-v1';
 
 export const PLUGINS = [
-  { id: 'comic', localOnly: true },
+  { id: 'comfyui', localOnly: true },
 ];
 
 export function readPluginState(storage = globalThis.localStorage) {

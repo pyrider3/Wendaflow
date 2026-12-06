@@ -84,14 +84,7 @@
   > button.active::before {
   background: rgba(238, 255, 247, 0.28);
 }
-:root[data-theme][data-tone="dark"]
-  button,
-    :root[data-theme][data-tone="dark"]
-  input,
-    :root[data-theme][data-tone="dark"]
-  select,
-    :root[data-theme][data-tone="dark"]
-  textarea {
+:where(:root[data-theme][data-tone="dark"] :is(button, input, select, textarea)) {
   color: #e7ece9;
 }
 :root[data-theme][data-tone="dark"]
@@ -650,30 +643,14 @@
   border-color: #d98cff;
   color: #fff5ff;
 }
-:root:is(
-    [data-theme="contrast-blue"],
-    [data-theme="contrast-amber"],
-    [data-theme="contrast-plum"]
-  )
-  button,
-:root:is(
-    [data-theme="contrast-blue"],
-    [data-theme="contrast-amber"],
-    [data-theme="contrast-plum"]
-  )
-  input,
-:root:is(
-    [data-theme="contrast-blue"],
-    [data-theme="contrast-amber"],
-    [data-theme="contrast-plum"]
-  )
-  select,
-:root:is(
-    [data-theme="contrast-blue"],
-    [data-theme="contrast-amber"],
-    [data-theme="contrast-plum"]
-  )
-  textarea {
+:where(
+  :root:is(
+      [data-theme="contrast-blue"],
+      [data-theme="contrast-amber"],
+      [data-theme="contrast-plum"]
+    )
+    :is(button, input, select, textarea)
+) {
   color: inherit;
 }
 :root[data-theme="contrast-light"] .node.selected {
@@ -718,39 +695,37 @@
   border-color: #424e52;
   color: #edf2ef;
 }
-:where(:root[data-theme][data-tone="dark"])
-  button {
-  /* Neutral, so unstyled buttons in every dark theme stop looking grey-green. */
+:where(:root[data-theme][data-tone="dark"] button) {
+  /* Zero-specificity fallback for genuinely unstyled buttons in dark themes. */
   background-color: color-mix(in srgb, #ffffff 7%, transparent);
   border-color: color-mix(in srgb, #ffffff 16%, transparent);
   color: #e9ecf2;
 }
-:where(:root[data-theme][data-tone="dark"])
-  button:hover {
+:where(:root[data-theme][data-tone="dark"] button:hover) {
   background-color: color-mix(in srgb, #ffffff 13%, transparent);
 }
-:where(:root[data-theme="contrast-blue"]) button {
+:where(:root[data-theme="contrast-blue"] button) {
   background-color: #123449;
   border-color: #5da8ca;
   color: #f2fbff;
 }
-:where(:root[data-theme="contrast-blue"]) button:hover {
+:where(:root[data-theme="contrast-blue"] button:hover) {
   background-color: #1a4d69;
 }
-:where(:root[data-theme="contrast-amber"]) button {
+:where(:root[data-theme="contrast-amber"] button) {
   background-color: #3b2a0c;
   border-color: #ba8a2d;
   color: #fff5d5;
 }
-:where(:root[data-theme="contrast-amber"]) button:hover {
+:where(:root[data-theme="contrast-amber"] button:hover) {
   background-color: #574017;
 }
-:where(:root[data-theme="contrast-plum"]) button {
+:where(:root[data-theme="contrast-plum"] button) {
   background-color: #391a50;
   border-color: #a86bcb;
   color: #fff3ff;
 }
-:where(:root[data-theme="contrast-plum"]) button:hover {
+:where(:root[data-theme="contrast-plum"] button:hover) {
   background-color: #51256f;
 }
 :root[data-theme][data-tone="dark"]
