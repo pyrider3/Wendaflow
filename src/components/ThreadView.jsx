@@ -1,5 +1,6 @@
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buildThread, newestLeaf, threadMessage } from "../canvas/thread.mjs";
+import { ContextMenu } from "./ContextMenu.jsx";
 import { RichMarkdown } from "./RichMarkdown.jsx";
 import { useExitAnimation } from "./useExitAnimation.js";
 import "./thread-view.css";
@@ -33,7 +34,7 @@ function Attachments({ items }) {
   );
 }
 
-const Entry = memo(function Entry({ entry, focused, branching, tr, statusLabel, language, onPick, onBranch, onLocate, onCopy, onStop, index }) {
+const Entry = memo(function Entry({ entry, focused, branching, tr, statusLabel, language, onPick, onBranch, onLocate, onCopy, onStop, onOpenCanvasLink, onContextMenu, index }) {
   const { node, siblings, position, merged } = entry;
   const message = threadMessage(node);
   const who = node.type === "thought" ? tr("想法", "Idea") : node.type === "action" ? (node.model || tr("执行代理", "Agent")) : (node.model || "AI");
@@ -46,7 +47,11 @@ const Entry = memo(function Entry({ entry, focused, branching, tr, statusLabel, 
     if (row && active) row.scrollLeft = Math.max(0, active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2);
   }, [node.id, siblings.length]);
   return (
-    <article className={`tv-entry tv-${message.kind} ${focused ? "focused" : ""} ${branching ? "branching" : ""}`} data-thread-id={node.id}>
+    <article
+      className={`tv-entry tv-${message.kind} ${focused ? "focused" : ""} ${branching ? "branching" : ""}`}
+      data-thread-id={node.id}
+      onContextMenu={(event) => onContextMenu?.(event, node)}
+    >
       {siblings.length > 1 && (
         <nav className="tv-fork" aria-label={tr("同一处的分岔", "Branches at this point")}>
           <span className="tv-fork-label">{tr(`分岔 ${position + 1}/${siblings.length}`, `Branch ${position + 1}/${siblings.length}`)}</span>
@@ -84,7 +89,7 @@ const Entry = memo(function Entry({ entry, focused, branching, tr, statusLabel, 
           <details className="tv-thinking"><summary>{tr("思考过程", "Thinking")}</summary><p>{node.thinking}</p></details>
         )}
         {message.answer
-          ? <div className="tv-md"><RichMarkdown content={message.answer} tr={tr} /></div>
+          ? <div className="tv-md"><RichMarkdown content={message.answer} onOpenCanvasLink={onOpenCanvasLink} tr={tr} /></div>
           : message.running ? <p className="tv-phase"><span className="tv-pulse" />{node.generationPhase || tr("正在生成…", "Generating…")}</p> : null}
         {node.error && message.answer !== node.error && <p className="tv-error">{node.error}</p>}
       </div>
@@ -100,10 +105,11 @@ const Entry = memo(function Entry({ entry, focused, branching, tr, statusLabel, 
 
 // Reads one line of the canvas as a conversation. The canvas stays the source of truth:
 // every action here (branch, locate, switch line) works on the same cards.
-export function ThreadView({ index, leafId, focusId, composerFrom, canAsk, tr, statusLabel, language, onSelect, onBranch, onLocate, onCopy, onStop, onClose }) {
+export function ThreadView({ index, leafId, focusId, composerFrom, canAsk, tr, statusLabel, language, onSelect, onBranch, onLocate, onCopy, onStop, onOpenCanvasLink, onCopyCanvasLink, onDeleteNode, onClose }) {
   const panelRef = useRef(null);
   const scrollRef = useRef(null);
   const stickRef = useRef(false);
+  const [menu, setMenu] = useState(null);
   useExitAnimation(panelRef, { duration: 200, to: "translateX(24px) scale(.985)", inPlace: true });
   const entries = useMemo(() => buildThread(index, leafId), [index, leafId]);
   const leaf = entries[entries.length - 1]?.node;
@@ -154,7 +160,13 @@ export function ThreadView({ index, leafId, focusId, composerFrom, canAsk, tr, s
       <div className="tv-scroll" ref={scrollRef} onScroll={(event) => { const el = event.currentTarget; stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
         {entries.length ? entries.map((entry, i) => (
           <Entry key={entry.node.id} index={i} entry={entry} focused={entry.node.id === focusId} branching={entry.node.id === composerFrom}
-            tr={tr} statusLabel={statusLabel} language={language} onPick={pick} onBranch={onBranch} onLocate={onLocate} onCopy={onCopy} onStop={onStop} />
+            tr={tr} statusLabel={statusLabel} language={language} onPick={pick} onBranch={onBranch} onLocate={onLocate} onCopy={onCopy} onStop={onStop} onOpenCanvasLink={onOpenCanvasLink}
+            onContextMenu={(event, node) => {
+              if (event.target.closest("input, textarea")) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setMenu({ node, x: event.clientX, y: event.clientY, openedAt: Date.now() });
+            }} />
         )) : <p className="tv-empty">{tr("选一张卡片，就能在这里按对话顺序阅读它所在的那条线。", "Pick a card to read its line here as a conversation.")}</p>}
         <div className="tv-tail" />
       </div>
@@ -163,6 +175,61 @@ export function ThreadView({ index, leafId, focusId, composerFrom, canAsk, tr, s
           <span>{tr("继续追问…", "Ask a follow-up…")}</span><kbd>↵</kbd>
         </button>
       )}
+      {menu && (() => {
+        const node = menu.node;
+        const msg = threadMessage(node);
+        return (
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            openKey={`tv:${node.id}:${menu.x}:${menu.y}:${menu.openedAt}`}
+            ariaLabel={shortTitle(node, tr)}
+            header={{
+              badgeTone: node.type || "conversation",
+              title: shortTitle(node, tr),
+              pill: node.model || (node.type === "thought" ? tr("想法", "Idea") : "AI"),
+            }}
+            sections={[
+              [
+                {
+                  id: "tv-branch",
+                  icon: "branch",
+                  label: tr("从这里分岔", "Branch from here"),
+                  onSelect: () => onBranch(node),
+                },
+                {
+                  id: "tv-locate",
+                  icon: "locate",
+                  label: tr("在画布上查看", "Show on canvas"),
+                  onSelect: () => onLocate(node),
+                },
+                {
+                  id: "tv-copy",
+                  icon: "copy",
+                  label: tr("复制", "Copy"),
+                  onSelect: () => onCopy([msg.question, msg.answer].filter(Boolean).join("\n\n")),
+                },
+                onCopyCanvasLink && {
+                  id: "tv-copy-link",
+                  icon: "link",
+                  label: tr("复制画布链接", "Copy canvas link"),
+                  onSelect: () => onCopyCanvasLink(node),
+                },
+              ],
+              onDeleteNode ? [
+                {
+                  id: "tv-delete",
+                  icon: "trash",
+                  label: tr("删除节点", "Delete node"),
+                  danger: true,
+                  onSelect: () => onDeleteNode(node.id),
+                },
+              ] : null,
+            ].filter(Boolean)}
+            onClose={() => setMenu(null)}
+          />
+        );
+      })()}
     </aside>
   );
 }

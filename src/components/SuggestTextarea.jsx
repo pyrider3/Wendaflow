@@ -10,8 +10,9 @@ const post = async (route, body) => {
 
 // The composer's text box. In action mode it suggests workspace files after "@" and Pi's slash commands/skills
 // at the start of the text. Everything else behaves like a plain textarea (Enter sends, Shift+Enter breaks the line).
-export function SuggestTextarea({ value, onChange, onSubmit, onModSubmit, placeholder, autoFocus, workspace, piCommand, enabled, commandsEnabled, tr }) {
-  const ref = useRef(null);
+export function SuggestTextarea({ value, onChange, onSubmit, onModSubmit, placeholder, autoFocus, workspace, piCommand, enabled, commandsEnabled, tr, textareaRef, autoGrow = false, className = "" }) {
+  const innerRef = useRef(null);
+  const ref = textareaRef || innerRef;
   const [trigger, setTrigger] = useState(null);   // { kind, from, to, query }
   const [items, setItems] = useState([]);
   const [index, setIndex] = useState(0);
@@ -60,6 +61,11 @@ export function SuggestTextarea({ value, onChange, onSubmit, onModSubmit, placeh
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof window === "undefined") return;
+    if (autoGrow) {
+      el.style.height = "auto";
+      el.style.height = `${Math.min(200, Math.max(44, el.scrollHeight))}px`;
+      return;
+    }
     if (window.innerWidth > 700) {
       el.style.removeProperty("height");
       return;
@@ -70,13 +76,14 @@ export function SuggestTextarea({ value, onChange, onSubmit, onModSubmit, placeh
     }
     el.style.height = "34px";
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 34), 112)}px`;
-  }, [value]);
+  }, [value, autoGrow]);
 
   const open = !!trigger && items.length > 0;
   return (
     <>
       <textarea
         ref={ref}
+        className={className || undefined}
         rows={1}
         autoFocus={autoFocus}
         value={value}

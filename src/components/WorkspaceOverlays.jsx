@@ -1,44 +1,269 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { isGroupNode, sortNodesForRender, visualGroupRect } from "../canvas/groups.mjs";
+import { formatCanvasLink } from "../canvas/canvasLinks.mjs";
+import { ContextMenu } from "./ContextMenu.jsx";
+import { useExitAnimation } from "./useExitAnimation.js";
+import "./search-global.css";
+
+function HighlightText({ text: raw, query }) {
+  const source = String(raw || "");
+  const term = String(query || "").trim();
+  if (!term || !source) return source;
+  const idx = source.toLowerCase().indexOf(term.toLowerCase());
+  if (idx < 0) return source;
+  return (
+    <>
+      {source.slice(0, idx)}
+      <mark className="search-hl">{source.slice(idx, idx + term.length)}</mark>
+      {source.slice(idx + term.length)}
+    </>
+  );
+}
 
 export function SearchPanel({
   searchQuery,
   setSearchQuery,
+  searchScope = "all",
+  setSearchScope,
   searchResults,
+  globalSearchResults = [],
+  searchedCanvasCount = 1,
   focusSearchResult,
+  onOpenGlobalResult,
+  onCopyText,
+  activeCanvasName = "",
   onClose,
   copy,
+  tr,
   text,
 }) {
+  const panelRef = useRef(null);
+  const listRef = useRef(null);
+  const inputRef = useRef(null);
+  useExitAnimation(panelRef, { duration: 170, to: "translateY(-8px) scale(.975)", inPlace: true });
+
+  const isAll = searchScope === "all" && Boolean(setSearchScope);
+  const items = isAll ? globalSearchResults : searchResults;
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [menu, setMenu] = useState(null);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [searchQuery, searchScope]);
+
+  useEffect(() => {
+    if (activeIdx >= items.length && items.length > 0) setActiveIdx(items.length - 1);
+  }, [items.length, activeIdx]);
+
+  useEffect(() => {
+    const activeEl = listRef.current?.querySelector('[data-active="true"]');
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [activeIdx]);
+
+  const openItem = (index) => {
+    const item = items[index];
+    if (!item) return;
+    if (isAll) onOpenGlobalResult?.(item);
+    else focusSearchResult?.(item);
+  };
+
+  const handleKeyDown = (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (items.length) setActiveIdx((i) => (i + 1) % items.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (items.length) setActiveIdx((i) => (i - 1 + items.length) % items.length);
+    } else if (event.key === "Enter" && !event.nativeEvent?.isComposing) {
+      if (items.length) {
+        event.preventDefault();
+        openItem(activeIdx);
+      }
+    } else if (event.key === "Tab" && setSearchScope) {
+      event.preventDefault();
+      setSearchScope(searchScope === "all" ? "current" : "all");
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      onClose?.();
+    }
+  };
+
   return (
-    <section className="search-panel">
+    <section ref={panelRef} className="search-panel" onKeyDown={handleKeyDown}>
       <div className="search-input">
-        <span>{"⌕"}</span>
+        <svg className="search-input-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.8" />
+          <path d="m10.8 10.8 3 3" />
+        </svg>
         <input
+          ref={inputRef}
           autoFocus
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
-          placeholder={text("searchPlaceholder")}
+          placeholder={
+            isAll && tr
+              ? tr("跨全部画布搜索标题、正文、标签…", "Search titles, content, and tags across all canvases…")
+              : text("searchPlaceholder")
+          }
         />
+        {searchQuery && (
+          <button
+            type="button"
+            className="search-clear-btn"
+            aria-label={tr ? tr("清空搜索", "Clear search") : "Clear"}
+            onClick={() => {
+              setSearchQuery("");
+              inputRef.current?.focus();
+            }}
+          >
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" /></svg>
+          </button>
+        )}
         <small>{"Esc"}</small>
         <button type="button" className="search-close-mobile" aria-label={text("close")} onClick={onClose}>{"×"}</button>
       </div>
-      <div className="search-results">
-        {searchResults.length ? searchResults.map((node) => (
-          <button key={node.id} onClick={() => focusSearchResult(node)}>
-            <span className={`result-dot ${node.type}`} />
-            <div>
-              <strong>{node.title}</strong>
-              <small>{node.prompt || node.content}</small>
-            </div>
-            <em>{node.model || copy.idea}</em>
-          </button>
-        )) : <p>{text("noResults")}</p>}
+      {setSearchScope && tr && (
+        <div className="search-scope-bar">
+          <div
+            className="search-scope-tabs"
+            role="tablist"
+            aria-label={tr("搜索范围", "Search scope")}
+            style={{ "--scope-i": searchScope === "all" ? 1 : 0 }}
+          >
+            <i className="search-scope-thumb" aria-hidden="true" />
+            <button
+              type="button"
+              role="tab"
+              aria-selected={searchScope === "current"}
+              className={`search-scope-tab ${searchScope === "current" ? "active" : ""}`}
+              onClick={() => setSearchScope("current")}
+            >
+              {tr("当前画布", "Current canvas")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={searchScope === "all"}
+              className={`search-scope-tab ${searchScope === "all" ? "active" : ""}`}
+              onClick={() => setSearchScope("all")}
+            >
+              {tr("全部画布", "All canvases")}
+            </button>
+          </div>
+          {isAll && (
+            <span className="search-scope-meta">
+              {tr("{0} 个画布", "{0} canvases").replace("{0}", String(searchedCanvasCount))}
+            </span>
+          )}
+        </div>
+      )}
+      <div className="search-results" ref={listRef}>
+        {isAll ? (
+          items.length ? items.map((hit, idx) => (
+            <button
+              key={hit.key}
+              type="button"
+              className={idx === activeIdx ? "active" : ""}
+              data-active={idx === activeIdx ? "true" : undefined}
+              onMouseEnter={() => setActiveIdx(idx)}
+              onClick={() => onOpenGlobalResult?.(hit)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setMenu({ kind: "global", hit, x: event.clientX, y: event.clientY, openedAt: Date.now() });
+              }}
+            >
+              <span className={`result-dot ${hit.nodeType}`} />
+              <div>
+                <span className="search-result-head">
+                  <strong><HighlightText text={hit.title} query={searchQuery} /></strong>
+                  <span className={`search-canvas-pill ${hit.isCurrentCanvas ? "current" : ""}`}>
+                    {hit.canvasName || (tr ? tr("未命名画布", "Untitled canvas") : "Canvas")}
+                  </span>
+                </span>
+                <small><HighlightText text={hit.snippet} query={searchQuery} /></small>
+              </div>
+              <em>{hit.model || copy.idea}</em>
+            </button>
+          )) : <p>{text("noResults")}</p>
+        ) : (
+          items.length ? items.map((node, idx) => (
+            <button
+              key={node.id}
+              type="button"
+              className={idx === activeIdx ? "active" : ""}
+              data-active={idx === activeIdx ? "true" : undefined}
+              onMouseEnter={() => setActiveIdx(idx)}
+              onClick={() => focusSearchResult(node)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setMenu({ kind: "local", node, x: event.clientX, y: event.clientY, openedAt: Date.now() });
+              }}
+            >
+              <span className={`result-dot ${node.type}`} />
+              <div>
+                <strong><HighlightText text={node.title} query={searchQuery} /></strong>
+                <small><HighlightText text={node.prompt || node.content} query={searchQuery} /></small>
+              </div>
+              <em>{node.model || copy.idea}</em>
+            </button>
+          )) : <p>{text("noResults")}</p>
+        )}
       </div>
-      <footer>
-        {searchResults.length} {text("results")}
-        <span className="search-kbd-hint">{" · Ctrl K"}</span>
+      <footer className="search-footer-row">
+        <span>{items.length} {text("results")}</span>
+        <span className="search-kbd-legend">
+          <span><kbd>↑↓</kbd> {tr ? tr("选择", "Navigate") : "Navigate"}</span>
+          <span><kbd>↵</kbd> {tr ? tr("跳转", "Open") : "Open"}</span>
+          {setSearchScope && <span><kbd>Tab</kbd> {tr ? tr("范围", "Scope") : "Scope"}</span>}
+        </span>
       </footer>
+      {menu && tr && (() => {
+        const isGlobalHit = menu.kind === "global";
+        const title = isGlobalHit ? menu.hit.title : menu.node.title;
+        const cName = isGlobalHit ? menu.hit.canvasName : activeCanvasName;
+        const link = formatCanvasLink(cName, title);
+        return (
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            openKey={`sr:${isGlobalHit ? menu.hit.key : menu.node.id}:${menu.x}:${menu.y}:${menu.openedAt}`}
+            ariaLabel={title || tr("搜索结果", "Search result")}
+            header={{
+              badgeTone: (isGlobalHit ? menu.hit.nodeType : menu.node.type) || "thought",
+              title: title || tr("未命名卡片", "Untitled card"),
+              pill: cName || undefined,
+            }}
+            sections={[
+              [
+                {
+                  id: "sr-open",
+                  icon: "locate",
+                  label: tr("打开并定位", "Open and locate"),
+                  onSelect: () => {
+                    if (isGlobalHit) onOpenGlobalResult?.(menu.hit);
+                    else focusSearchResult?.(menu.node);
+                  },
+                },
+                link && onCopyText && {
+                  id: "sr-copy-link",
+                  icon: "link",
+                  label: tr("复制画布链接", "Copy canvas link"),
+                  onSelect: () => onCopyText(link),
+                },
+                onCopyText && {
+                  id: "sr-copy-title",
+                  icon: "copy",
+                  label: tr("复制标题", "Copy title"),
+                  onSelect: () => onCopyText(title || ""),
+                },
+              ],
+            ]}
+            onClose={() => setMenu(null)}
+          />
+        );
+      })()}
     </section>
   );
 }
@@ -58,6 +283,7 @@ export function LibraryPanel({
   tr,
   text,
 }) {
+  const [menu, setMenu] = useState(null);
   return (
     <section className="library-panel">
       <header>
@@ -83,7 +309,14 @@ export function LibraryPanel({
       </div>
       <div className="library-list">
         {libraryItems.length ? libraryItems.map((item) => (
-          <article key={`${item.nodeId || "draft"}-${item.id}`}>
+          <article
+            key={`${item.nodeId || "draft"}-${item.id}`}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setMenu({ item, x: event.clientX, y: event.clientY, openedAt: Date.now() });
+            }}
+          >
             <button className="library-preview" onClick={() => openLibraryItem(item)}>
               {item.dataUrl?.startsWith("data:image/")
                 ? <img src={item.dataUrl} alt="" />
@@ -108,6 +341,55 @@ export function LibraryPanel({
       <footer>
         {libraryItems.length} {tr("项资料", "items")} · {tr("文件随当前画布保存", "Files are saved with the current canvas")}
       </footer>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          openKey={`lib:${menu.item.id}:${menu.x}:${menu.y}:${menu.openedAt}`}
+          ariaLabel={menu.item.name}
+          header={{
+            badgeTone: "thought",
+            title: menu.item.name,
+            pill: menu.item.nodeTitle || undefined,
+          }}
+          sections={[
+            [
+              {
+                id: "lib-open",
+                icon: "inspector",
+                label: tr("打开", "Open"),
+                onSelect: () => openLibraryItem(menu.item),
+              },
+              {
+                id: "lib-use",
+                icon: "plus",
+                label: tr("加入当前输入", "Add to composer"),
+                onSelect: () => addLibraryItemToInput(menu.item),
+              },
+              menu.item.nodeId && {
+                id: "lib-locate",
+                icon: "locate",
+                label: tr("定位来源卡片", "Locate source card"),
+                onSelect: () => {
+                  const found = nodes.find((node) => node.id === menu.item.nodeId);
+                  if (found) focusSearchResult(found);
+                  onClose();
+                },
+              },
+            ],
+            [
+              {
+                id: "lib-remove",
+                icon: "trash",
+                label: tr("移除", "Remove"),
+                danger: true,
+                onSelect: () => removeLibraryItem(menu.item),
+              },
+            ],
+          ]}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </section>
   );
 }

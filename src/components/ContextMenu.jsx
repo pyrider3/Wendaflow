@@ -181,6 +181,36 @@ function MenuIcon({ name }) {
           <path d="M3 4.5h10M6.2 4.5V3.1a.9.9 0 0 1 .9-.9h1.8a.9.9 0 0 1 .9.9v1.4M4.5 4.5l.6 8.2a1.3 1.3 0 0 0 1.3 1.2h3.2a1.3 1.3 0 0 0 1.3-1.2l.6-8.2" />
         </svg>
       );
+    case "retry":
+      return (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M12.8 8a4.8 4.8 0 1 1-1.4-3.4L12.8 6M12.8 3v3H9.8" />
+        </svg>
+      );
+    case "locate":
+      return (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 2.2v2M8 11.8v2M2.2 8h2M11.8 8h2M8 10.8a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z" />
+        </svg>
+      );
+    case "chat":
+      return (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3 5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H7l-3.2 2.3a.4.4 0 0 1-.65-.32V11.5A2 2 0 0 1 3 9.5V5Z" />
+        </svg>
+      );
+    case "search":
+      return (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M7.2 12a4.8 4.8 0 1 0 0-9.6 4.8 4.8 0 0 0 0 9.6ZM10.8 10.8 13.8 13.8" />
+        </svg>
+      );
+    case "settings":
+      return (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2.5 5h6M11 5h2.5M2.5 11h2.5M7.5 11h6M9.8 3.2v3.6M6.2 9.2v3.6" />
+        </svg>
+      );
     default:
       return null;
   }

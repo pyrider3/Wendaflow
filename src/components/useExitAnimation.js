@@ -5,7 +5,7 @@ import React, { useLayoutEffect, useRef } from "react";
 // picker. Skipped when the user prefers reduced motion.
 // inPlace: put the copy right next to the original (same parent and classes) instead of on <body>, so styles
 // scoped to its ancestors still apply. Use it for absolutely positioned popovers.
-export function useExitAnimation(ref, { duration = 140, to = "translateY(4px) scale(.985)", inPlace = false } = {}) {
+export function useExitAnimation(ref, { duration = 140, to = "translateY(4px) scale(.985)", inPlace = false, easing = "cubic-bezier(0.22, 1, 0.36, 1)" } = {}) {
   useLayoutEffect(() => () => {
     const el = ref.current;
     if (!el || !el.isConnected || typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
@@ -15,15 +15,16 @@ export function useExitAnimation(ref, { duration = 140, to = "translateY(4px) sc
     const copy = el.cloneNode(true);
     copy.setAttribute("aria-hidden", "true");
     copy.inert = true;
-    if (inPlace && el.parentNode && style.position === "absolute") {
+    if (inPlace && el.parentNode && (style.position === "absolute" || style.position === "fixed")) {
       Object.assign(copy.style, { animation: "none", pointerEvents: "none" });
       el.parentNode.insertBefore(copy, el.nextSibling);
-      copy.animate([{ opacity: style.opacity, transform: "none" }, { opacity: 0, transform: to }], { duration, easing: "ease-in" }).finished.then(() => copy.remove(), () => copy.remove());
+      copy.animate([{ opacity: style.opacity, transform: "none" }, { opacity: 0, transform: to }], { duration, easing }).finished.then(() => copy.remove(), () => copy.remove());
       return;
     }
+    const host = el.closest?.(".app-shell") || document.body;
     Object.assign(copy.style, { position: "fixed", left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, margin: "0", animation: "none", pointerEvents: "none", zIndex: "500" });
-    document.body.appendChild(copy);
-    copy.animate([{ opacity: style.opacity, transform: "none" }, { opacity: 0, transform: to }], { duration, easing: "ease-in" }).finished.then(() => copy.remove(), () => copy.remove());
+    host.appendChild(copy);
+    copy.animate([{ opacity: style.opacity, transform: "none" }, { opacity: 0, transform: to }], { duration, easing }).finished.then(() => copy.remove(), () => copy.remove());
   }, []);
 }
 

@@ -75,6 +75,28 @@ export function newestCardId(index) {
   return best?.id || null;
 }
 
+// Lists every root conversation/thought line in the canvas, sorted by most recent activity.
+export function listThreads(index) {
+  const roots = [];
+  for (const node of index.byId.values()) {
+    if (!node.parentId || !index.byId.has(node.parentId)) roots.push(node);
+  }
+  return roots
+    .map((root) => {
+      const leafId = newestLeaf(index, root.id) || root.id;
+      const path = threadPath(index, leafId);
+      const lastOrder = Math.max(...path.map((n) => index.order.get(n.id) ?? 0));
+      return {
+        rootId: root.id,
+        leafId,
+        title: String(root.title || root.prompt || root.content || '').replace(/\s+/g, ' ').trim(),
+        count: path.length,
+        lastOrder,
+      };
+    })
+    .sort((a, b) => b.lastOrder - a.lastOrder);
+}
+
 const PENDING = new Set(['queued', 'thinking']);
 const RUNNING = new Set(['queued', 'thinking', 'streaming', 'running']);
 

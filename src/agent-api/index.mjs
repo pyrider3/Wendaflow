@@ -20,7 +20,7 @@ async function defaultPng(svg, width, height) {
   return sharp(Buffer.from(svg), { density: 144 }).resize(width, height).png().toBuffer();
 }
 
-export function createAgentApi({ canvasDir, save, env = process.env, renderPng = defaultPng, streamers, commandTimeout, streamInterval }) {
+export function createAgentApi({ canvasDir, save, env = process.env, renderPng = defaultPng, streamers, commandTimeout, streamInterval, isExternalAllowed = () => true }) {
   const load = async (id) => {
     try { return JSON.parse(await readFile(path.join(canvasDir, `${id}.wdf`), 'utf8')); }
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
@@ -45,7 +45,7 @@ export function createAgentApi({ canvasDir, save, env = process.env, renderPng =
     await chmod(file, 0o600).catch(() => {});
     published = true;
   }
-  const handle = createAgentRoutes({ hub, service, token: () => token });
+  const handle = createAgentRoutes({ hub, service, token: () => token, isExternalAllowed });
   const cleanup = async () => { hub.close(); if (published) { try { const current = JSON.parse(await readFile(file, 'utf8')); if (current.pid === process.pid) await rm(file, { force: true }); } catch {} } };
   return { hub, service, handle, publish, token: () => token, discovery: file, cleanup };
 }

@@ -168,3 +168,33 @@
 .katex-display > .katex {
   white-space: nowrap;
 }
+
+/* Cross-canvas wiki link pill ([[Canvas]] / [[Canvas#Card]]) */
+.wf-canvas-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px 1px 6px;
+  margin: 0 1px;
+  border-radius: 6px;
+  border: 0.5px solid color-mix(in srgb, var(--sx-accent, #1b7556) 28%, transparent);
+  background: color-mix(in srgb, var(--sx-accent, #1b7556) 11%, transparent);
+  color: var(--sx-accent, #1b7556) !important;
+  font-weight: 560;
+  text-decoration: none !important;
+  line-height: 1.45;
+  vertical-align: baseline;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.wf-canvas-link:hover {
+  background: color-mix(in srgb, var(--sx-accent, #1b7556) 19%, transparent);
+  border-color: color-mix(in srgb, var(--sx-accent, #1b7556) 46%, transparent);
+}
+
+.wf-canvas-link-glyph {
+  font-size: 0.85em;
+  opacity: 0.85;
+  line-height: 1;
+}

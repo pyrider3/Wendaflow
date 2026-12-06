@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ExitAnimated } from "./useExitAnimation.js";
+import { ContextMenu } from "./ContextMenu.jsx";
 
 const clock = (ms) => { const total = Math.max(0, Math.round(ms / 1000)); const m = Math.floor(total / 60), s = total % 60; return m ? `${m}:${String(s).padStart(2, "0")}` : `${s}s`; };
 
 // Every agent task on this canvas at a glance: what is waiting for you, what is running, what just finished.
 export function TaskOverview({ nodes, tr, runnerLabels, onFocus, onRespond }) {
   const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState(null);
   const [now, setNow] = useState(Date.now());
   const host = useRef(null);
 
@@ -49,7 +51,16 @@ export function TaskOverview({ nodes, tr, runnerLabels, onFocus, onRespond }) {
               const cost = node.execution.usage?.cost;
               return (
                 <li key={node.id} className={`${node.status} ${pending ? "waiting" : ""}`}>
-                  <button className="task-row" onClick={() => { onFocus(node); setOpen(false); }}>
+                  <button
+                    className="task-row"
+                    onClick={() => { onFocus(node); setOpen(false); }}
+                    onContextMenu={(event) => {
+                      if (event.shiftKey) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setMenu({ node, pending, x: event.clientX, y: event.clientY, openedAt: Date.now() });
+                    }}
+                  >
                     <i aria-hidden="true" />
                     <span><strong>{node.title}</strong><small>{runnerLabels[node.actionRunner] || node.actionRunner}{took(node) ? ` · ${took(node)}` : ""}{cost > 0 ? ` · $${cost.toFixed(cost >= 0.01 ? 3 : 4)}` : ""}</small></span>
                     <em>{statusLabel(node)}</em>
@@ -74,6 +85,42 @@ export function TaskOverview({ nodes, tr, runnerLabels, onFocus, onRespond }) {
             })}
           </ul>
         </ExitAnimated>
+      )}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          openKey={`task:${menu.node.id}:${menu.x}:${menu.y}:${menu.openedAt}`}
+          ariaLabel={menu.node.title || tr("任务总览", "Task overview")}
+          header={{ title: menu.node.title || tr("未命名任务", "Untitled task"), subtitle: statusLabel(menu.node) }}
+          sections={[
+            [
+              {
+                id: "task-locate",
+                icon: "locate",
+                label: tr("在画布查看", "View on canvas"),
+                onSelect: () => { onFocus(menu.node); setOpen(false); },
+              },
+            ],
+            menu.pending && (!menu.pending.kind || menu.pending.kind === "approval") && [
+              {
+                id: "task-approve",
+                icon: "check",
+                label: tr("批准", "Approve"),
+                accent: true,
+                onSelect: () => onRespond(menu.node, menu.pending.id, true),
+              },
+              {
+                id: "task-deny",
+                icon: "trash",
+                label: tr("拒绝", "Deny"),
+                danger: true,
+                onSelect: () => onRespond(menu.node, menu.pending.id, false),
+              },
+            ],
+          ]}
+          onClose={() => setMenu(null)}
+        />
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import React, { memo, useMemo, useState } from "react";
 import { planSteps } from "../agents/plan-steps.mjs";
 import { RichMarkdown } from "../components/RichMarkdown.jsx";
 import { ComfyCardBar } from "../plugins/comfyui/ComfyCardBar.jsx";
+import { VaultCardBar } from "../plugins/vault-bridge/VaultCardBar.jsx";
 import { AgentControls } from "./AgentControls.jsx";
 import { ChangesPanel } from "./ChangesPanel.jsx";
 import { UsageLine } from "./UsageLine.jsx";
@@ -9,7 +10,7 @@ import { ToolEvent } from "./ToolEvent.jsx";
 import { ActivityIcon } from "./ActivityIcon.jsx";
 
 // A finished "plan first" card: the plan's steps as a checklist, so only the kept ones are carried out.
-function PlanReady({ node, tr, executePlan }) {
+export function PlanReady({ node, tr, executePlan }) {
   const steps = useMemo(() => planSteps(node.content), [node.content]);
   const [skipped, setSkipped] = useState(() => new Set());
   const kept = steps.filter((_, index) => !skipped.has(index));
@@ -82,11 +83,14 @@ export function CardContent({
     beginRelationDrag,
     toggleCollapse,
     startBranch,
+    openCanvasLink,
   } = actions;
   const { statusLabel, outputAssets, actionArtifacts, shouldShowNodeThinking } =
     helpers;
-  const ideaIsBody = node.type === "thought" && !!node.content &&
+  const sameThoughtTitleBody = node.type === "thought" && !!node.content &&
     node.content.trim().replace(/\s+/g, " ") === displayTitle.trim().replace(/\s+/g, " ");
+  const thoughtUsesRichBody = sameThoughtTitleBody && node.content.includes("[[");
+  const ideaIsBody = sameThoughtTitleBody && !thoughtUsesRichBody;
   const assets = useMemo(() => outputAssets(node.content), [outputAssets, node.content]);
   const artifacts = useMemo(
     () => (node.type === "action" ? actionArtifacts(node) : EMPTY_ARRAY),
@@ -195,7 +199,7 @@ export function CardContent({
           </div>
         </div>
       ) : (
-        <h2 className="node-drag-title" title={view.dragHint} onWheel={handleCardWheel} hidden={view.captionless}>{ideaIsBody ? node.content : displayTitle}</h2>
+        <h2 className="node-drag-title" title={view.dragHint} onWheel={handleCardWheel} hidden={view.captionless || thoughtUsesRichBody}>{ideaIsBody ? node.content : displayTitle}</h2>
       )}
       {node.type === "conversation" &&
         ["queued", "thinking", "streaming"].includes(node.status) && (
@@ -231,6 +235,7 @@ export function CardContent({
               isAction={node.type === "action"}
               artifacts={artifacts}
               openActionArtifact={openActionArtifact}
+              onOpenCanvasLink={openCanvasLink}
               tr={tr}
             />
           )}
@@ -301,6 +306,9 @@ export function CardContent({
       )}
       {!editing && view.comfyTools && node.comfy && (
         <ComfyCardBar node={node} actions={actions} tr={tr} stopPointer={stopNonRightDown} />
+      )}
+      {!editing && view.vaultTools && node.vault && (
+        <VaultCardBar node={node} actions={actions} tr={tr} stopPointer={stopNonRightDown} />
       )}
       {node.type === "action" && node.status === "running" && node.actionRunner === "pi" && (
         <AgentControls node={node} tr={tr} respondAgentApproval={respondAgentApproval} steerAgent={steerAgent} switchPiModel={switchPiModel} piModelChoices={piModelChoices} />

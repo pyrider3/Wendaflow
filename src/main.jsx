@@ -40,9 +40,14 @@ import {ExitAnimated} from './components/useExitAnimation.js';
 const POP_EXIT = { inPlace: true, duration: 150, to: 'translateY(6px) scale(.97)' };
 import {ModelConnectionsPanel} from './components/ModelConnectionsPanel.jsx';
 import {DEFAULT_OLLAMA, DEFAULT_CLOUD, loadLocalProfiles, loadCloudProfiles, resolveInitialChatModel, resolveModelProfile} from './components/modelProfiles.mjs';
-import {AGENT_LABELS} from './agents/catalog.mjs';
+import {AGENT_IDS, AGENT_LABELS} from './agents/catalog.mjs';
 import {pinchViewport} from './canvas/pinch.mjs';
 import {ThreadView} from './components/ThreadView.jsx';
+import {ChatModeView, ViewModeSwitch, NEW_CHAT_LEAF} from './components/ChatModeView.jsx';
+import './components/motion.css';
+import {SelectionBranchPopover} from './cards/SelectionBranchPopover.jsx';
+import {formatCanvasLink, resolveCanvasLink, resolveNodeInCanvas} from './canvas/canvasLinks.mjs';
+import {searchAllCanvases} from './canvas/globalSearch.mjs';
 import {threadIndex, threadPath, newestLeaf, resolveThreadLeaf, newestCardId} from './canvas/thread.mjs';
 import {QuickThoughtSwitch} from './quick-thought/QuickThoughtSwitch.jsx';
 import './styles.css';
@@ -61,6 +66,9 @@ import {detachParent} from './canvas/parents.mjs';
 import {diagramPrompt,parseDiagram,applyDiagram} from './canvas/ai-diagram.mjs';
 import {usePlugins,PLUGINS} from './plugins/registry.js';
 import {useComfyPlugin} from './plugins/comfyui/useComfyPlugin.jsx';
+import {useAiControlPlugin} from './plugins/ai-control/useAiControlPlugin.jsx';
+import {useDebatePlugin} from './plugins/debate/useDebatePlugin.jsx';
+import {useVaultBridgePlugin} from './plugins/vault-bridge/useVaultBridgePlugin.jsx';
 import {useAgentBridge} from './agent-api/useAgentBridge.js';
 import {applyNodeOps,canvasMeta} from './agent-api/ops.mjs';
 import './agent-api/agent-badge.css';
@@ -117,6 +125,8 @@ const DEFAULT_AGENT_SETTINGS = {
   claude: { model: '', permissionMode: 'default', maxTurns: '', verbose: false },
   deepseek: { profile: 'headless', reasoning: 'high', thinking: true },
   pi: { command: '', provider: '', model: '', thinking: '', permission: 'ask', readOnly: false, extraArgs: '', saveSession: true },
+  antigravity: { command: '', model: '', effort: 'high', permissionMode: 'auto', sandbox: false },
+  cursor: { command: '', model: '', permissionMode: 'default', apiKey: '' },
 };
 const UI_LANGUAGES = [
   ['zh-CN', '简体中文'], ['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어'],
@@ -419,7 +429,14 @@ function App() {
     try {
       const saved = JSON.parse(localStorage.getItem('wonderful-agent-settings')) || {};
       const oldCodexMode = saved.codex?.accessMode || saved.codex?.sandbox || 'workspace-write';
-      return { codex: { ...DEFAULT_AGENT_SETTINGS.codex, ...saved.codex, accessMode: oldCodexMode }, claude: { ...DEFAULT_AGENT_SETTINGS.claude, ...saved.claude }, deepseek: { ...DEFAULT_AGENT_SETTINGS.deepseek, ...saved.deepseek }, pi: { ...DEFAULT_AGENT_SETTINGS.pi, ...saved.pi } };
+      return {
+        codex: { ...DEFAULT_AGENT_SETTINGS.codex, ...saved.codex, accessMode: oldCodexMode },
+        claude: { ...DEFAULT_AGENT_SETTINGS.claude, ...saved.claude },
+        deepseek: { ...DEFAULT_AGENT_SETTINGS.deepseek, ...saved.deepseek },
+        pi: { ...DEFAULT_AGENT_SETTINGS.pi, ...saved.pi },
+        antigravity: { ...DEFAULT_AGENT_SETTINGS.antigravity, ...saved.antigravity },
+        cursor: { ...DEFAULT_AGENT_SETTINGS.cursor, ...saved.cursor },
+      };
     } catch { return JSON.parse(JSON.stringify(DEFAULT_AGENT_SETTINGS)); }
   });
   const [taskAgentSettings, setTaskAgentSettings] = useState(() => JSON.parse(JSON.stringify(agentSettings)));
@@ -553,6 +570,12 @@ function App() {
   const [inlineEditSize, setInlineEditSize] = useState(null);
   const [editDraft, setEditDraft] = useState({ title: '', prompt: '', content: '', type: 'conversation', tags: '', note: '' });
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchScope, setSearchScope] = useState('all');
+  const [globalCanvasNodes, setGlobalCanvasNodes] = useState(() => new Map());
+  const [chatMode, setChatMode] = useState(false);
+  const [chatLeafId, setChatLeafId] = useState(null);
+  const [chatExternalForkNode, setChatExternalForkNode] = useState(null);
+  const pendingFocusNodeRef = useRef(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [attachments, setAttachments] = useState([]);
@@ -720,6 +743,7 @@ function App() {
   const {quickBlankClick,quickSliceTrailRef,beginQuickSlice,updateQuickSlice,clearQuickSlicePreview}=useQuickSlice({canvasRef,worldRef,connectionsRef,nodes});
   const activePath = useMemo(() => graph.ancestors(selected?.id), [graph, selected?.id]);
   const threadIdx = useMemo(() => threadLeafId ? threadIndex(nodes) : null, [Boolean(threadLeafId), nodes]);
+  const chatIdx = useMemo(() => (chatMode ? threadIndex(nodes) : null), [chatMode, nodes]);
   // The thread follows the canvas: picking a card shows its line (or keeps the line it is already on).
   useEffect(() => {
     if (!threadIdx || !selected || selectedIds.size !== 1 || isGroupNode(selected)) return;
@@ -874,6 +898,58 @@ function App() {
     if (!query) return nodes.slice(0, 8);
     return nodes.filter((node) => [node.title, node.prompt, node.content, node.model].some((value) => value?.toLocaleLowerCase().includes(query))).slice(0, 20);
   }, [searchOpen, nodes, searchQuery]);
+  useEffect(() => {
+    if (!searchOpen || searchScope !== 'all') return undefined;
+    let cancelled = false;
+    const liveCanvases = canvases.filter((c) => c && c.id && !workspaceMeta.cards[c.id]?.trashedAt);
+    void Promise.all(
+      liveCanvases.map(async (canvas) => {
+        if (canvas.id === activeCanvasId) return [canvas.id, nodes];
+        const draftEntry = canvasDraftsRef.current.get(canvas.id);
+        if (draftEntry && Array.isArray(draftEntry.nodes)) return [canvas.id, draftEntry.nodes];
+        try {
+          const stored = await readCanvasState(canvas.id);
+          return [canvas.id, Array.isArray(stored?.nodes) ? stored.nodes : []];
+        } catch {
+          return [canvas.id, []];
+        }
+      }),
+    ).then((pairs) => {
+      if (cancelled) return;
+      const next = new Map();
+      for (const [id, list] of pairs) next.set(id, { nodes: list });
+      setGlobalCanvasNodes(next);
+    });
+    return () => { cancelled = true; };
+  }, [searchOpen, searchScope, canvases, activeCanvasId]);
+  const globalSearchData = useMemo(() => {
+    if (!searchOpen || searchScope !== 'all') return { hits: EMPTY_LIST, searchedCanvasCount: 1 };
+    const liveCanvases = canvases.filter((c) => c && c.id && !workspaceMeta.cards[c.id]?.trashedAt);
+    return searchAllCanvases({
+      canvases: liveCanvases,
+      activeCanvasId,
+      activeNodes: nodes,
+      draftsMap: globalCanvasNodes,
+      query: searchQuery,
+      limit: 60,
+    });
+  }, [searchOpen, searchScope, canvases, workspaceMeta, activeCanvasId, nodes, globalCanvasNodes, searchQuery]);
+  useEffect(() => {
+    const pending = pendingFocusNodeRef.current;
+    if (!pending || pending.canvasId !== activeCanvasId || !nodes.length) return;
+    const target = pending.nodeId
+      ? nodes.find((item) => item.id === pending.nodeId)
+      : resolveNodeInCanvas(nodes, pending.cardQuery);
+    pendingFocusNodeRef.current = null;
+    if (target) {
+      if (chatMode) {
+        const idx = threadIndex(nodes);
+        setChatLeafId(newestLeaf(idx, target.id) || target.id);
+      } else {
+        window.requestAnimationFrame(() => focusSearchResult(target));
+      }
+    }
+  }, [activeCanvasId, nodes, chatMode]);
   const libraryItems = useMemo(() => {
     if (!libraryOpen) return EMPTY_LIST;
     const items = [];
@@ -1015,6 +1091,7 @@ function App() {
   useEffect(() => { try { localStorage.setItem('wendaflow-pi-run-resources', JSON.stringify(piResources_run)); } catch {} }, [piResources_run]);
   useEffect(() => { void loadWorkspaceConfig(); }, []);
   useEffect(() => { if (settingsOpen && settingsSection === 'agents') { void detectAgents(); void loadWorkspaceConfig(); } }, [settingsOpen, settingsSection]);
+  useEffect(() => { if (actionOptionsOpen === 'runner' && !agentDetection && !PUBLIC_WEB) void detectAgents(); }, [actionOptionsOpen, agentDetection]);
   const piPanelOpen = enabledAgents.includes('pi') && ((settingsOpen && settingsSection === 'agents') || (actionOptionsOpen && actionRunner === 'pi'));
   const piSelection = actionOptionsOpen ? taskAgentSettings.pi : agentSettings.pi;
   useEffect(() => { if (piPanelOpen) void loadPiInfo(); }, [piPanelOpen]);
@@ -1946,7 +2023,8 @@ function App() {
       if(!isEditing && onCanvas && selected?.type==='group' && (event.key==='F2' || event.key==='Enter')){event.preventDefault();setEditingGroupId(selected.id);return;}
       if(!isEditing && event.key==='?'){event.preventDefault();setShortcutHelp(value=>!value);return;}
       if(!isEditing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()==='f' && onCanvas){event.preventDefault();fitView();return;}
-      if(!isEditing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()==='t' && !event.target.closest?.('.settings-panel,[role="dialog"]')){event.preventDefault();toggleThread();return;}
+      if(!isEditing && !event.ctrlKey && !event.metaKey && !event.altKey && event.shiftKey && event.key.toLowerCase()==='t' && !event.target.closest?.('.settings-panel,[role="dialog"]')){event.preventDefault();toggleChatMode();return;}
+      if(!isEditing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase()==='t' && !event.target.closest?.('.settings-panel,[role="dialog"]')){event.preventDefault();toggleThread();return;}
       if(!isEditing && !quickThought && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()==='i' && selected && selectedIds.size===1){event.preventDefault();if(inspectorOpenRef.current)closeInspector();else openInspector();return;}
       if(!isEditing && quickThought && onCanvas && selected?.type==='thought') {
         if(event.key==='F2'){event.preventDefault();editQuickIdea(selected);return;}
@@ -2782,8 +2860,9 @@ function App() {
       setSelectedConnections([]);
       setLineSelectionMenu(null);
     }
-    if (!quickThought && event.button === 2 && !event.target.closest('.node, button, textarea, select, .composer')) {
+    if (!quickThought && event.button === 2 && !event.target.closest('.node, .connection, button, textarea, input, select, .composer')) {
       event.preventDefault();
+      capturePointer(event.currentTarget, event.pointerId);
       const rect = canvasRef.current.getBoundingClientRect();
       marqueeRectRef.current = rect;
       const x = event.clientX - rect.left;
@@ -2791,7 +2870,7 @@ function App() {
       setSelectedConnections([]);
       setLineSelectionMenu(null);
       marqueeLiveRef.current={x,y};marqueeHitsRef.current='';
-      const nextMarquee={startX:x,startY:y,x,y,base:[...selectedIds],mode:event.altKey?'subtract':(event.shiftKey||event.ctrlKey||event.metaKey)?'add':'replace'};
+      const nextMarquee={startX:x,startY:y,x,y,base:[...selectedIds],mode:event.altKey?'subtract':(event.shiftKey||event.ctrlKey||event.metaKey)?'add':'replace',fromRightClick:true};
       marqueeRef.current=nextMarquee;startMarqueePreview(selectedIds);setMarquee(nextMarquee);
       return;
     }
@@ -2910,7 +2989,7 @@ function App() {
           window.requestAnimationFrame(syncConnectionGeometry);
         }
       }
-    } else if (marquee) {
+    } else if ((typeof marqueeRef !== 'undefined' && marqueeRef.current) || marquee) {
       const rect = (typeof marqueeRectRef !== 'undefined' && marqueeRectRef.current) || canvasRef.current.getBoundingClientRect();
       marqueeLiveRef.current = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       if (!marqueeFrameRef.current) marqueeFrameRef.current = window.requestAnimationFrame(runMarqueeFrame);
@@ -3022,9 +3101,12 @@ function App() {
         }
       }
     }
-    if (marquee) {
+    const activeMarquee = (typeof marqueeRef !== 'undefined' && marqueeRef.current) || marquee;
+    if (activeMarquee) {
+      if (typeof marqueeRef !== 'undefined') marqueeRef.current = null;
       const selectionRect = cachedMarqueeRect || canvasRef.current.getBoundingClientRect();
-      const finalMarquee = { ...marquee, x: event.clientX - selectionRect.left, y: event.clientY - selectionRect.top };
+      const finalMarquee = { ...activeMarquee, x: event.clientX - selectionRect.left, y: event.clientY - selectionRect.top };
+      const dragDist = Math.hypot(finalMarquee.x - finalMarquee.startX, finalMarquee.y - finalMarquee.startY);
       suppressContextMenuUntilRef.current = Date.now() + 260;
       const syncPreview = (finalSet) => {
         if (typeof marqueePreviewRef !== 'undefined' && marqueePreviewRef.current && typeof applyMarqueeDomSelection !== 'undefined') {
@@ -3032,7 +3114,17 @@ function App() {
           marqueePreviewRef.current = null;
         }
       };
-      if (quickThought) {
+      if (!quickThought && event.type === 'pointerup' && dragDist < 6) {
+        syncPreview(selectedIds);
+        setContextMenuClosing(false);
+        setContextMenu({
+          kind: 'canvas',
+          x: event.clientX,
+          y: event.clientY,
+          point: clientWorld(event),
+          openedAt: Date.now(),
+        });
+      } else if (quickThought) {
         const hits = event.type === 'pointerup' ? [...combineSelection(finalMarquee.base, completeThoughtMarquee(visibleNodes, nodeSizes, viewportRef.current, finalMarquee), finalMarquee.mode)] : [...(finalMarquee.base || [])];
         const finalSet = new Set(hits);
         syncPreview(finalSet);
@@ -3050,12 +3142,12 @@ function App() {
           if (typeof marqueeHitsScreenRect === 'function') return marqueeHitsScreenRect(node, rect, finalMarquee, viewportRef.current.zoom);
           return rect.right >= left && rect.left <= right && rect.bottom >= top && rect.top <= bottom;
         });
-        const hits = event.type === 'pointercancel' ? new Set(marquee.base || []) : combineSelection(marquee.base, nodeHits.map((n) => n.id), marquee.mode);
+        const hits = event.type === 'pointercancel' ? new Set(activeMarquee.base || []) : combineSelection(activeMarquee.base, nodeHits.map((n) => n.id), activeMarquee.mode);
         syncPreview(hits);
         setSelectedIds(hits);
         setSelectedId([...hits].at(-1) || null);
         if (hits.size) { setSelectedConnections([]); setLineSelectionMenu(null); setInspectorOpen(inspectorPinnedRef.current); setInspectorClosing(false); }
-        if ((!marquee.mode || marquee.mode === 'replace') && !nodeHits.length && connectionsRef.current && canvasRef.current) {
+        if ((!activeMarquee.mode || activeMarquee.mode === 'replace') && !nodeHits.length && connectionsRef.current && canvasRef.current) {
           const picked = [...connectionsRef.current.querySelectorAll('.connection[data-connection-key]')].flatMap((path) => {
             const box = path.getBoundingClientRect();
             const intersects = box.right >= selectionRect.left + left && box.left <= selectionRect.left + right && box.bottom >= selectionRect.top + top && box.top <= selectionRect.top + bottom;
@@ -3819,6 +3911,8 @@ function App() {
   async function createFirstNode() {
     if (!quickThought && nodeType === 'draw') { drawWithAI(); return; }
     if (typeof comfyPlugin !== 'undefined' && comfyPlugin.active) { comfyPlugin.submit(); return; }
+    if (typeof aiControlPlugin !== 'undefined' && aiControlPlugin.active) { aiControlPlugin.submit(); return; }
+    if (typeof debatePlugin !== 'undefined' && debatePlugin.active) { debatePlugin.submit(); return; }
     const creationType=quickThought?'thought':nodeType;
     if(PUBLIC_WEB && creationType==='action'){notify(say('公开版不执行本地行动。','Local actions are unavailable on the public web.'));return;}
     if(creationType==='action' && !enabledAgents.includes(actionRunner)){notify(tr('请先在 设置 → 行动模式 里启用一个执行器。','Enable an agent in Settings → Action mode first.'));openAgentSettings();return;}
@@ -3979,6 +4073,264 @@ function App() {
     if (!zoomFrameRef.current) zoomFrameRef.current = requestAnimationFrame(animateViewport);
   }
 
+  function openChatMode() {
+    closeTransientPopovers();
+    setCanvasMenuOpen(false);
+    setSearchOpen(false);
+    setLibraryOpen(false);
+    closeThread();
+    if (inspectorOpenRef.current || inspectorPinnedRef.current) closeInspector();
+    const index = threadIndex(currentNodes());
+    const anchor = selected && !isGroupNode(selected) && index.byId.has(selected.id)
+      ? newestLeaf(index, selected.id)
+      : newestCardId(index);
+    setChatLeafId(anchor || NEW_CHAT_LEAF);
+    setChatExternalForkNode(null);
+    setChatMode(true);
+  }
+  function closeChatMode() {
+    setChatMode(false);
+    setChatExternalForkNode(null);
+  }
+  function toggleChatMode() {
+    if (chatMode) closeChatMode();
+    else openChatMode();
+  }
+
+  async function sendChatModeMessage({ parentNode, text, mode = 'conversation' }) {
+    const clean = String(text || '').trim();
+    if (!clean && !attachments.length) return;
+    const isAction = mode === 'action';
+    if (isAction) {
+      if (PUBLIC_WEB) {
+        notify(say('公开版不执行本地行动。', 'Local actions are unavailable on the public web.'));
+        return;
+      }
+      if (!enabledAgents.includes(actionRunner)) {
+        notify(tr('请先在 设置 → 行动模式 里启用一个执行器。', 'Enable an agent in Settings → Action mode first.'));
+        openAgentSettings();
+        return;
+      }
+    }
+    const requestText = clean || tr('请理解并描述我上传的图片或文件。', 'Please interpret the uploaded images or files.');
+    const { cloud: profile, local: localProfile } = resolveModelProfile(model, cloudProfiles, localProfiles);
+    const liveNodes = currentNodes();
+    const currentAttachments = attachments;
+    const id = parentNode ? `node-${Date.now()}` : `root-${Date.now()}`;
+    const pos = parentNode
+      ? findBranchPosition(liveNodes, parentNode, nodeSizes)
+      : (() => {
+          const lowestY = liveNodes.length
+            ? Math.max(...liveNodes.map((n) => (n.y || 0) + (nodeSizes.get(n.id)?.height || n.manualHeight || 120)))
+            : null;
+          return lowestY != null ? { x: Math.round(liveNodes[0]?.x ?? 220), y: Math.round(lowestY + 56) } : { x: 220, y: 220 };
+        })();
+    const maxOrder = liveNodes.reduce((acc, n) => Math.max(acc, Number(n.order || 0)), 0);
+    const nextCard = isAction
+      ? {
+          id,
+          parentId: parentNode?.id || null,
+          type: 'action',
+          author: tr('执行代理', 'Agent'),
+          model: AGENT_LABELS[actionRunner],
+          title: questionTitle(clean, tr('新行动', 'New action')),
+          content: requestText,
+          prompt: null,
+          x: pos.x,
+          y: pos.y,
+          order: maxOrder + 1,
+          attachments: currentAttachments,
+          status: 'running',
+          generationPhase: null,
+          modelValue: null,
+          actionRunner,
+          actionPlanFirst: planFirst && actionRunner !== 'deepseek',
+          actionOptions: actionRunner === 'pi'
+            ? {
+                ...taskAgentSettings.pi,
+                resources: { ...piResources_run },
+                compactFirst: piCompactFirst,
+                ...(pendingPiFork && parentNode && pendingPiFork.sourceId === parentNode.id ? { forkEntryId: pendingPiFork.entryId } : {}),
+              }
+            : taskAgentSettings[actionRunner],
+          actionIsolated: isolateRun ? true : undefined,
+          actionWorkspace: actionWorkspace || activeCanvas?.workspace || '',
+          contextRelations: [],
+          contextExclusions: [],
+          execution: { activityCollapsed: true, events: [] },
+        }
+      : {
+          id,
+          parentId: parentNode?.id || null,
+          type: 'conversation',
+          author: 'AI',
+          model: profile?.model || localProfile?.model,
+          title: questionTitle(clean, tr('图片问题', 'Image question')),
+          content: requestText,
+          prompt: requestText,
+          x: pos.x,
+          y: pos.y,
+          order: maxOrder + 1,
+          attachments: currentAttachments,
+          status: 'queued',
+          generationPhase: tr('请求已排队，正在准备上下文…', 'Request queued…'),
+          modelValue: model,
+        };
+    setNodes((items) => [...items, nextCard]);
+    setSelectedId(id);
+    setSelectedIds(new Set([id]));
+    setChatLeafId(id);
+    setDraft('');
+    setAttachments([]);
+    if (isAction) {
+      setPiCompactFirst(false);
+      setPendingPiFork(null);
+      setActionOptionsOpen(false);
+      setActionWorkspace('');
+      setTaskAgentSettings(settingsForFolder(activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || ''));
+      void approveAction(nextCard, [...liveNodes, nextCard], activeCanvas);
+      return;
+    }
+    await generateResponse(id, model, liveNodes, parentNode?.id || null, requestText, currentAttachments);
+  }
+
+  async function openGlobalSearchResult(hit) {
+    if (!hit) return;
+    closeFloatingPanel('search', setSearchOpen);
+    if (hit.canvasId === activeCanvasIdRef.current) {
+      const target = currentNodes().find((item) => item.id === hit.nodeId);
+      if (target) {
+        if (chatMode) {
+          const idx = threadIndex(currentNodes());
+          setChatLeafId(newestLeaf(idx, target.id) || target.id);
+        } else {
+          focusSearchResult(target);
+        }
+      }
+      return;
+    }
+    pendingFocusNodeRef.current = { canvasId: hit.canvasId, nodeId: hit.nodeId };
+    await switchCanvas(hit.canvasId);
+  }
+
+  async function openCanvasLink({ canvasName = '', cardQuery = '' } = {}) {
+    const liveCanvases = canvasesRef.current.filter((c) => c && c.id && !workspaceMetaRef.current.cards[c.id]?.trashedAt);
+    const targetCanvas = resolveCanvasLink(liveCanvases, canvasName, activeCanvasIdRef.current);
+    if (!targetCanvas) {
+      notify(tr('找不到画布「{0}」', 'Canvas "{0}" not found').replace('{0}', canvasName || cardQuery));
+      return;
+    }
+    if (targetCanvas.id === activeCanvasIdRef.current) {
+      if (cardQuery) {
+        const targetNode = resolveNodeInCanvas(currentNodes(), cardQuery);
+        if (targetNode) {
+          if (chatMode) {
+            const idx = threadIndex(currentNodes());
+            setChatLeafId(newestLeaf(idx, targetNode.id) || targetNode.id);
+          } else {
+            focusSearchResult(targetNode);
+          }
+        } else {
+          notify(tr('在当前画布中找不到卡片「{0}」', 'Card "{0}" not found in this canvas').replace('{0}', cardQuery));
+        }
+      } else {
+        notify(tr('已在画布「{0}」中', 'Already on canvas "{0}"').replace('{0}', targetCanvas.name));
+      }
+      return;
+    }
+    if (cardQuery) {
+      pendingFocusNodeRef.current = { canvasId: targetCanvas.id, cardQuery };
+    }
+    await switchCanvas(targetCanvas.id);
+    notify(tr('已跳转到画布「{0}」', 'Switched to canvas "{0}"').replace('{0}', targetCanvas.name));
+  }
+
+  function copyCanvasLink(node) {
+    const link = formatCanvasLink(activeCanvas?.name || tr('未命名画布', 'Untitled canvas'), node?.title || '');
+    if (!link) return;
+    navigator.clipboard?.writeText(link).then(
+      () => notify(tr('已复制画布链接：{0}', 'Copied canvas link: {0}').replace('{0}', link)),
+      () => notify(tr('复制失败。', 'Copy failed.')),
+    );
+  }
+
+  function copyCanvasNameLink(name) {
+    const link = formatCanvasLink(name || tr('未命名画布', 'Untitled canvas'));
+    if (!link) return;
+    navigator.clipboard?.writeText(link).then(
+      () => notify(tr('已复制画布链接：{0}', 'Copied canvas link: {0}').replace('{0}', link)),
+      () => notify(tr('复制失败。', 'Copy failed.')),
+    );
+  }
+
+  function deleteThreadSubtree(rootId) {
+    const liveNodes = currentNodes();
+    const ids = new Set([rootId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const node of liveNodes) {
+        if (!ids.has(node.id) && node.parentId && ids.has(node.parentId)) {
+          ids.add(node.id);
+          grew = true;
+        }
+      }
+    }
+    deleteSelection(ids);
+  }
+
+  function handleSelectionBranchQuote(sourceNode, quote) {
+    if (!sourceNode || !quote) return;
+    const quoted = `${quote.split('\n').map((line) => `> ${line}`).join('\n')}\n\n`;
+    if (chatMode) {
+      setChatExternalForkNode(sourceNode);
+      setDraft(quoted);
+      window.setTimeout(() => {
+        const el = document.querySelector('.cm-composer-card textarea');
+        if (el) { el.focus(); el.setSelectionRange(quoted.length, quoted.length); }
+      }, 40);
+      return;
+    }
+    setNodeType('conversation');
+    setDraft(quoted);
+    startBranch(sourceNode);
+    window.setTimeout(() => {
+      const el = document.querySelector('.composer.branching textarea');
+      if (el) { el.focus(); el.setSelectionRange(quoted.length, quoted.length); }
+    }, 50);
+  }
+
+  function handleSelectionExtractQuote(sourceNode, quote) {
+    if (!sourceNode || !quote) return;
+    const liveNodes = currentNodes();
+    const pos = findBranchPosition(liveNodes, sourceNode, nodeSizes);
+    const maxOrder = liveNodes.reduce((acc, n) => Math.max(acc, Number(n.order || 0)), 0);
+    const id = `excerpt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const title = quote.length > 34 ? `${quote.slice(0, 34)}…` : quote;
+    const card = {
+      id,
+      type: 'thought',
+      parentId: sourceNode.id,
+      title,
+      content: quote,
+      tags: [tr('摘录', 'Excerpt')],
+      color: '#fff4dc',
+      x: pos.x,
+      y: pos.y,
+      width: 320,
+      order: maxOrder + 1,
+      status: 'done',
+    };
+    beginHistory();
+    setNodes((items) => [...items, card]);
+    setSelectedId(id);
+    setSelectedIds(new Set([id]));
+    setNewNodeId(id);
+    endHistory();
+    if (!chatMode) window.requestAnimationFrame(() => focusSearchResult(card));
+    notify(tr('已拆分为新想法卡片', 'Extracted into a new idea card'));
+  }
+
   function handleCanvasDoubleClick(event) {
     if(quickThought){if(!event.target.closest('.node,button,input,textarea,select,.composer,.quick-thought-editor'))createQuickIdea(clientWorld(event));return;}
     if (event.target.closest('.node, button, textarea, select, .composer')) return;
@@ -3997,6 +4349,8 @@ function App() {
   async function createBranch() {
     if (!quickThought && nodeType === 'draw') { drawWithAI(); return; }
     if (typeof comfyPlugin !== 'undefined' && comfyPlugin.active) { comfyPlugin.submit(); return; }
+    if (typeof aiControlPlugin !== 'undefined' && aiControlPlugin.active) { aiControlPlugin.submit(); return; }
+    if (typeof debatePlugin !== 'undefined' && debatePlugin.active) { debatePlugin.submit(); return; }
     const creationType=quickThought?'thought':nodeType;
     if(PUBLIC_WEB && creationType==='action'){notify(say('公开版不执行本地行动。','Local actions are unavailable on the public web.'));return;}
     if(creationType==='action' && !enabledAgents.includes(actionRunner)){notify(tr('请先在 设置 → 行动模式 里启用一个执行器。','Enable an agent in Settings → Action mode first.'));openAgentSettings();return;}
@@ -4504,7 +4858,15 @@ function App() {
   async function detectAgents() {
     if (PUBLIC_WEB) return;
     try {
-      const response = await fetch(`${LOCAL_PROXY_URL}/agents/detect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pi: agentSettings.pi?.command || '' }) });
+      const response = await fetch(`${LOCAL_PROXY_URL}/agents/detect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pi: agentSettings.pi?.command || '',
+          antigravity: agentSettings.antigravity?.command || '',
+          cursor: agentSettings.cursor?.command || '',
+        }),
+      });
       if (response.ok) setAgentDetection(await response.json());
     } catch { setAgentDetection({}); }
   }
@@ -4776,7 +5138,7 @@ function App() {
       const taskAttachments = [...inheritedAttachments, ...(actionNode.attachments || [])].filter((item) => item.dataUrl || item.sourcePath).map((item) => ({ name: item.name, type: item.type, dataUrl: item.dataUrl, sourcePath: item.sourcePath || '' }));
       const images = taskAttachments.filter((item) => item.dataUrl?.startsWith('data:image/'));
       const files = taskAttachments.filter((item) => !item.dataUrl?.startsWith('data:image/'));
-      const response = await fetch(`${LOCAL_PROXY_URL}/agent/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runner, prompt, images, files, workspace: actionNode.actionWorkspace || canvasSnapshot?.workspace || '', isolate: actionNode.actionIsolated === true, ...(runner === 'pi' ? { piProviders: piProviderPayload } : {}), options: { ...(actionNode.actionOptions || agentSettings[runner]), ...(planning ? ({ pi: { permission: 'read', readOnly: true }, codex: { accessMode: 'read-only' }, claude: { permissionMode: 'plan' } }[runner] || {}) : {}), ...(piFork ? { parentSession: piFork.sessionId } : {}), ...(runner === 'pi' && /^!\S/.test(task.trim()) ? { bashCommand: task.trim().slice(1) } : {}) } }) });
+      const response = await fetch(`${LOCAL_PROXY_URL}/agent/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runner, prompt, images, files, workspace: actionNode.actionWorkspace || canvasSnapshot?.workspace || '', isolate: actionNode.actionIsolated === true, ...(runner === 'pi' ? { piProviders: piProviderPayload } : {}), options: { ...(actionNode.actionOptions || agentSettings[runner]), ...(planning ? ({ pi: { permission: 'read', readOnly: true }, codex: { accessMode: 'read-only' }, claude: { permissionMode: 'plan' }, antigravity: { permissionMode: 'plan' }, cursor: { permissionMode: 'plan' } }[runner] || {}) : {}), ...(piFork ? { parentSession: piFork.sessionId } : {}), ...(runner === 'pi' && /^!\S/.test(task.trim()) ? { bashCommand: task.trim().slice(1) } : {}) } }) });
       let result = await response.json();
       if (!response.ok) throw new Error(result.error || tr(`Codex 返回 ${response.status}`,`Codex returned ${response.status}`));
       const jobId = result.id;
@@ -4819,6 +5181,7 @@ function App() {
     const child = { id, parentId: node.id, type: 'action', author: tr('执行代理', "Agent"), model: AGENT_LABELS[node.actionRunner], title: questionTitle(text, tr('新行动', "New action")), content: text, prompt: null, attachments: [], x: position.x, y: position.y, status: 'running', generationPhase: null, modelValue: null, actionRunner: node.actionRunner, actionOptions: node.actionOptions, actionWorkspace: node.actionWorkspace || '', actionIsolated: node.actionIsolated === true, contextRelations: [], contextExclusions: [], execution: { activityCollapsed: true, events: [] } };
     setNodes((items) => [...items.map((item) => item.id === node.id ? { ...item, planApproved: true } : item), child]);
     setNewNodeId(id); selectNode(id);
+    if (chatMode) setChatLeafId(id);
     if (nodeAnimationTimerRef.current) clearTimeout(nodeAnimationTimerRef.current);
     nodeAnimationTimerRef.current = window.setTimeout(() => setNewNodeId(null), 520);
     void approveAction(child, [...nodes, child], activeCanvas);
@@ -4933,7 +5296,7 @@ function App() {
   const suggestProps = { enabled: nodeType === 'action' && !PUBLIC_WEB, commandsEnabled: actionRunner === 'pi', workspace: actionWorkspace || activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || '', piCommand: agentSettings.pi?.command || '', tr };
 
   function renderModeSwitch() {
-    const modes = [['conversation', copy.chat], ['thought', copy.idea], ['draw', tr('绘图','Draw')], ...(comfyPlugin.composerMode ? [comfyPlugin.composerMode] : []), ['action', copy.action]].filter(([value]) => !PUBLIC_WEB || value !== 'action');
+    const modes = [['conversation', copy.chat], ['thought', copy.idea], ['draw', tr('绘图','Draw')], ...(comfyPlugin.composerMode ? [comfyPlugin.composerMode] : []), ...(aiControlPlugin.composerMode ? [aiControlPlugin.composerMode] : []), ...(debatePlugin.composerMode ? [debatePlugin.composerMode] : []), ['action', copy.action]].filter(([value]) => !PUBLIC_WEB || value !== 'action');
     return <div className="segmented" data-seg style={{ '--seg-n': modes.length, '--seg-i': Math.max(0, modes.findIndex(([value]) => value === nodeType)) }}>{modes.map(([value, label]) => <button key={value} className={nodeType === value ? 'selected' : ''} onClick={() => setNodeType(value)}>{label}</button>)}</div>;
   }
 
@@ -4949,12 +5312,12 @@ function App() {
     setPopLeft(Math.round(left));
   }
 
-  function renderActionRunnerControls() {
+  function renderActionRunnerControls(contextSource = branchSource) {
     if (!enabledAgents.length) {
       return <button className="agent-setup-button" onClick={openAgentSettings}>{tr('配置执行器…','Set up an agent…')}</button>;
     }
     return <>
-      {renderActionControls()}
+      {renderActionControls(contextSource)}
     </>;
   }
 
@@ -4962,15 +5325,16 @@ function App() {
   // branchSource is a snapshot from when the branch opened; read the card's current state instead.
   const liveCard = (source) => (source && nodes.find((node) => node.id === source.id)) || source;
   function renderPiSessionPills(snapshot) {
-    if (nodeType !== 'action' || actionRunner !== 'pi' || PUBLIC_WEB) return null;
+    if (nodeType !== 'action' || compareMode || PUBLIC_WEB) return null;
+    const isPi = actionRunner === 'pi';
     const source = liveCard(snapshot);
-    const continuing = source?.type === 'action' && source.actionRunner === 'pi' && source.execution?.sessionId && !compareMode;
+    const continuing = isPi && source?.type === 'action' && source.actionRunner === 'pi' && source.execution?.sessionId;
     const folderName = effectiveFolder ? effectiveFolder.split(/[\\/]/).filter(Boolean).pop() || effectiveFolder : tr('默认目录','Default folder');
-    const instruction = piResources_run.contextFiles !== false ? projectInstructions.find((file) => file.scope !== 'global')?.name || '' : '';
+    const instruction = isPi && piResources_run.contextFiles !== false ? projectInstructions.find((file) => file.scope !== 'global')?.name || '' : '';
     return <div className="pi-session-pills">
       <button type="button" className="pi-pill folder" title={`${tr('工作目录','Working directory')}: ${effectiveFolder || tr('使用 Wendaflow 默认目录','Use Wendaflow default directory')}`} onClick={(event) => { event.stopPropagation(); setPopLeft(0); setActionOptionsOpen((value) => value === 'dir' ? false : 'dir'); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>{folderName}{instruction && <em>· {instruction}</em>}</button>
-      {pendingPiFork && source?.id === pendingPiFork.sourceId && <span className="pi-pill fork" title={pendingPiFork.text}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10M5 8c0-3 6-2 6-5M11 3v.01" /></svg>{tr('从会话中这句话之前分岔','Branching from before this message')}<button type="button" aria-label={tr('取消分岔点','Clear branch point')} onClick={() => setPendingPiFork(null)}>×</button></span>}
-      <span className="pi-pill" title={continuing ? tr('Pi 会从这张卡片的会话分岔继续，记得之前做过的事','Pi forks the session of this card and remembers what it did') : tr('Pi 会开一个新会话','Pi starts a new session')}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v6a3 3 0 0 0 3 3h3M5 3a1.5 1.5 0 1 0 0 .01M11 12a1.5 1.5 0 1 0 0 .01" /></svg>{continuing ? tr(`接着「${source.title}」的会话`, `Continues “${source.title}”`) : tr('新的 Pi 会话','New Pi session')}</span>
+      {isPi && pendingPiFork && source?.id === pendingPiFork.sourceId && <span className="pi-pill fork" title={pendingPiFork.text}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10M5 8c0-3 6-2 6-5M11 3v.01" /></svg>{tr('从会话中这句话之前分岔','Branching from before this message')}<button type="button" aria-label={tr('取消分岔点','Clear branch point')} onClick={() => setPendingPiFork(null)}>×</button></span>}
+      {isPi && <span className="pi-pill" title={continuing ? tr('Pi 会从这张卡片的会话分岔继续，记得之前做过的事','Pi forks the session of this card and remembers what it did') : tr('Pi 会开一个新会话','Pi starts a new session')}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v6a3 3 0 0 0 3 3h3M5 3a1.5 1.5 0 1 0 0 .01M11 12a1.5 1.5 0 1 0 0 .01" /></svg>{continuing ? tr(`接着「${source.title}」的会话`, `Continues “${source.title}”`) : tr('新的 Pi 会话','New Pi session')}</span>}
     </div>;
   }
 
@@ -5008,32 +5372,39 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [actionOptionsOpen]);
 
-  function renderActionControls() {
+  function renderActionControls(contextSource = branchSource) {
     // While comparing, the chips edit whichever variant (A = the normal composer state, B = its own copy) is selected.
     const onB = compareMode && activeVariant === 'B' && !!variantB;
     const runnerNow = onB ? variantB.runner : actionRunner;
     const settingsNow = onB ? variantB.settings : taskAgentSettings;
     const setRunnerNow = (value) => { if (onB) setVariantB((current) => ({ ...current, runner: value })); else { setActionRunner(value); if (effectiveFolder) rememberForFolder(effectiveFolder, (saved) => ({ ...saved, runner: value })); } };
     const updateVariantSetting = (runner, patch) => (onB ? setVariantB((current) => ({ ...current, settings: { ...current.settings, [runner]: { ...current.settings[runner], ...patch } } })) : updateAgentSetting(runner, patch));
-    const options = settingsNow[runnerNow];
-    const runnerLabel = AGENT_LABELS[runnerNow];
+    const options = settingsNow[runnerNow] || DEFAULT_AGENT_SETTINGS[runnerNow] || {};
+    const runnerLabel = AGENT_LABELS[runnerNow] || runnerNow;
     const accessLabels = { 'read-only': tr('只读','Read only'), 'workspace-write': tr('工作区可写','Workspace write'), 'auto-review': tr('自动审查','Auto review'), 'full-access': tr('完全访问','Full access') };
     const reasoningLabels = { low:tr('低','Low'),medium:tr('中','Medium'),high:tr('高','High'),xhigh:tr('极高','XHigh'),max:tr('最高','Max') };
     const claudeModes = { default: tr('默认','Default'), plan: tr('计划模式','Plan mode'), acceptEdits: tr('自动接受编辑','Accept edits automatically'), bypassPermissions: tr('完全访问','Full access') };
+    const agyModes = { auto: tr('自动','Auto'), 'accept-edits': tr('自动接受编辑','Accept edits'), plan: tr('规划（只读）','Plan (read-only)'), bypassPermissions: tr('完全访问','Full access') };
+    const cursorModes = { default: tr('默认（完整工具）','Default (full tools)'), plan: tr('规划（只读）','Plan (read-only)'), ask: tr('问答（只读）','Ask (read-only)'), force: tr('强制允许命令','Force allow commands') };
+    const cursorChipModes = { default: tr('默认','Default'), plan: tr('规划','Plan'), ask: tr('问答','Ask'), force: tr('强制','Force') };
+    const agyChipModes = { auto: tr('自动','Auto'), 'accept-edits': tr('自动编辑','Accept edits'), plan: tr('规划','Plan'), bypassPermissions: tr('完全访问','Full access') };
     const piPermission = options.permission || (options.readOnly ? 'read' : 'full');
     const defaultModel = tr('默认模型','Default model');
     const chipPermission = runnerNow === 'codex' ? { label: accessLabels[options.accessMode] || accessLabels['workspace-write'], danger: options.accessMode === 'full-access' }
       : runnerNow === 'claude' ? { label: claudeModes[options.permissionMode] || options.permissionMode, danger: options.permissionMode === 'bypassPermissions' }
+      : runnerNow === 'antigravity' ? { label: agyChipModes[options.permissionMode] || agyChipModes.auto, danger: options.permissionMode === 'bypassPermissions' }
+      : runnerNow === 'cursor' ? { label: cursorChipModes[options.permissionMode] || cursorChipModes.default, danger: options.permissionMode === 'force' }
       : runnerNow === 'pi' ? { label: piPermission === 'read' ? tr('只读','Read only') : piPermission === 'ask' ? tr('执行前询问','Ask before acting') : tr('完全信任','Full trust'), danger: piPermission === 'full' }
       : { label: options.thinking ? tr('思考开启','Thinking on') : tr('直接执行','Direct execution'), danger: false };
     const chipModel = runnerNow === 'codex' ? `${options.model || defaultModel} · ${reasoningLabels[options.reasoning] || options.reasoning}`
+      : runnerNow === 'antigravity' ? `${options.model || defaultModel}${options.effort ? ` · ${reasoningLabels[options.effort] || options.effort}` : ''}`
       : runnerNow === 'deepseek' ? (reasoningLabels[options.reasoning] || options.reasoning.toUpperCase())
       : runnerNow === 'pi' ? (() => { const level = options.thinking || (options.model ? '' : piInfo?.current?.thinkingLevel || ''); const label = level ? piEffortLevels(null, tr).find((item) => item.value === level)?.label : ''; return `${options.model || defaultModel}${label ? ` · ${tr('思考','Thinking')} ${label}` : ''}`; })()
       : (options.model || defaultModel);
     const workspace = actionWorkspace || activeCanvas?.workspace || '';
     const effectiveDirectory = workspace || workspaceConfig?.defaultWorkspace || '';
     const chipDirectory = effectiveDirectory ? effectiveDirectory.split(/[\\/]/).filter(Boolean).pop() || effectiveDirectory : tr('默认目录','Default folder');
-    const popWidths = { runner: 230, dir: 340, perm: 280, model: 380, more: 340, add: 260 };
+    const popWidths = { runner: 260, dir: 340, perm: 280, model: 380, more: 340, add: 260 };
     const piLevel = runnerNow === 'pi' ? options.thinking || (options.model ? '' : piInfo?.current?.thinkingLevel || '') : '';
     const piEffort = piLevel ? piEffortLevels(null, tr).find((item) => item.value === piLevel)?.label || piLevel : '';
     const piModelName = runnerNow === 'pi' ? (options.model || (piInfo?.current?.id ? piInfo.current.id : defaultModel)) : '';
@@ -5044,29 +5415,43 @@ function App() {
     const panel = actionOptionsOpen || closingPop;
     const panelTitle = panel === 'runner' ? runnerLabel : panel === 'dir' ? tr('工作目录','Working directory') : panel === 'perm' ? tr('权限','Permissions') : panel === 'more' ? tr('更多','More') : panel === 'add' ? tr('添加上下文','Add context') : tr('模型','Model');
     const instructionLabel = runnerNow === 'pi' && piResources_run.contextFiles !== false ? projectInstructions.find((file) => file.scope !== 'global')?.name || '' : '';
-    const branchNow = liveCard(branchSource);
+    const branchNow = liveCard(contextSource);
     const continuingPi = runnerNow === 'pi' && branchNow?.type === 'action' && branchNow.actionRunner === 'pi' && !!branchNow.execution?.sessionId;
     const permissionChoices = runnerNow === 'codex' ? [['read-only', tr('只读分析','Read-only analysis')], ['workspace-write', tr('工作区可写','Workspace write')], ['auto-review', tr('自动审查并执行','Auto-review and execute')], ['full-access', tr('完全访问（跳过审批与沙箱）','Full access (skip approvals and sandbox)'), true]]
       : runnerNow === 'claude' ? [['default', claudeModes.default], ['plan', claudeModes.plan], ['acceptEdits', claudeModes.acceptEdits], ['bypassPermissions', claudeModes.bypassPermissions, true]]
+      : runnerNow === 'antigravity' ? [['auto', agyModes.auto], ['accept-edits', agyModes['accept-edits']], ['plan', agyModes.plan], ['bypassPermissions', tr('完全访问（跳过审批）','Full access (skip approvals)'), true]]
+      : runnerNow === 'cursor' ? [['default', cursorModes.default], ['plan', cursorModes.plan], ['ask', cursorModes.ask], ['force', cursorModes.force, true]]
       : runnerNow === 'pi' ? [['ask', tr('执行前询问','Ask before acting'), false, tr('修改文件或运行命令前先征得你的同意','Asks you before editing files or running commands')], ['read', tr('只读（读取与搜索）','Read-only (read and search)'), false, tr('只能读取和搜索，不做任何修改','Can only read and search, never changes anything')], ['full', tr('完全信任','Full trust'), true, tr('不再询问，直接执行所有操作','Never asks, runs everything directly')]] : [];
-    const permissionValue = runnerNow === 'codex' ? options.accessMode : runnerNow === 'claude' ? options.permissionMode : piPermission;
-    const choosePermission = (value) => { if (runnerNow === 'codex') updateVariantSetting('codex', { accessMode: value }); else if (runnerNow === 'claude') updateVariantSetting('claude', { permissionMode: value }); else updateVariantSetting('pi', { permission: value, readOnly: value === 'read' }); setActionOptionsOpen(false); };
-    const insertTrigger = (mark) => { setDraft((current) => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${mark}`); setActionOptionsOpen(false); window.setTimeout(() => document.querySelector('.composer textarea')?.focus(), 0); };
+    const permissionValue = runnerNow === 'codex' ? options.accessMode : (runnerNow === 'claude' || runnerNow === 'antigravity' || runnerNow === 'cursor') ? (options.permissionMode || (runnerNow === 'antigravity' ? 'auto' : 'default')) : piPermission;
+    const choosePermission = (value) => {
+      if (runnerNow === 'codex') updateVariantSetting('codex', { accessMode: value });
+      else if (runnerNow === 'claude' || runnerNow === 'antigravity' || runnerNow === 'cursor') updateVariantSetting(runnerNow, { permissionMode: value });
+      else updateVariantSetting('pi', { permission: value, readOnly: value === 'read' });
+      setActionOptionsOpen(false);
+    };
+    const insertTrigger = (mark) => { setDraft((current) => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${mark}`); setActionOptionsOpen(false); window.setTimeout(() => document.querySelector('.cm-composer-card textarea, .composer textarea')?.focus(), 0); };
     const contextPercent = continuingPi ? branchNow.execution?.usage?.context?.percent : null;
-    const piBar = runnerNow === 'pi' && !compareMode;
-    return <div className={`inline-agent-config ${piBar ? 'pi-bar' : ''}`}>
-      {piBar ? <div className="agent-chips">
-        <button className={`agent-chip add ${panel === 'add' ? 'active' : ''}`} title={tr('添加上下文','Add context')} aria-label={tr('添加上下文','Add context')} onClick={(event) => toggleOptions('add', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></button>
-        {enabledAgents.length > 1 && <button className={`agent-chip quiet runner-switch ${panel === 'runner' ? 'active' : ''}`} title={tr('执行器','Agent')} onClick={(event) => toggleOptions('runner', event)}><span>{runnerLabel}</span><i>⌄</i></button>}
-        <button className={`agent-chip model-pill ${panel === 'model' ? 'active' : ''}`} title={tr('模型与思考强度','Model and thinking level')} onClick={(event) => toggleOptions('model', event)}><span className="model-name">{piModelName}</span>{piEffort && <b className="model-effort">{piEffort}</b>}<i>⌄</i></button>
+    const unifiedBar = !compareMode;
+    const barModelName = runnerNow === 'pi' ? piModelName : runnerNow === 'deepseek' ? (reasoningLabels[options.reasoning] || options.reasoning.toUpperCase()) : (options.model || defaultModel);
+    const barModelEffort = runnerNow === 'pi' ? piEffort : runnerNow === 'codex' ? (reasoningLabels[options.reasoning] || options.reasoning || '') : runnerNow === 'antigravity' ? (options.effort ? (reasoningLabels[options.effort] || options.effort) : '') : '';
+    const otherRunners = AGENT_IDS.filter((id) => !enabledAgents.includes(id));
+    const runnerGroups = [
+      { title: otherRunners.length ? tr('已启用', 'Enabled') : '', items: enabledAgents.map((id) => ({ value: id, label: AGENT_LABELS[id], hint: agentDetection?.[id]?.installed ? tr('已就绪', 'Ready') : '' })) },
+      ...(otherRunners.length ? [{ title: tr('更多可选执行器', 'More agents'), items: otherRunners.map((id) => ({ value: id, label: AGENT_LABELS[id], hint: agentDetection?.[id]?.installed ? tr('已检测', 'Detected') : '' })) }] : []),
+    ];
+    return <div className={`inline-agent-config ${unifiedBar ? 'pi-bar' : ''}`}>
+      {unifiedBar ? <div className="agent-chips">
+        <button className={`agent-chip add ${runnerNow === 'pi' && panel === 'add' ? 'active' : ''}`} title={runnerNow === 'pi' ? tr('添加上下文','Add context') : copy.attach} aria-label={runnerNow === 'pi' ? tr('添加上下文','Add context') : copy.attach} onClick={(event) => runnerNow === 'pi' ? toggleOptions('add', event) : attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></button>
+        <button className={`agent-chip quiet runner-switch ${panel === 'runner' ? 'active' : ''}`} title={tr('执行器','Agent')} onClick={(event) => toggleOptions('runner', event)}><span>{runnerLabel}</span><i>⌄</i></button>
+        <button className={`agent-chip model-pill ${panel === 'model' ? 'active' : ''}`} title={tr('模型与思考强度','Model and thinking level')} onClick={(event) => toggleOptions('model', event)}><span className="model-name">{barModelName}</span>{barModelEffort && <b className="model-effort">{barModelEffort}</b>}<i>⌄</i></button>
         <span className="chip-spacer" />
         {Number.isFinite(contextPercent) && <span className={`context-ring ${contextPercent >= 80 ? 'warn' : ''}`} title={tr('这个会话已用的上下文窗口；快满时可在“更多”里先压缩','Context window used by this session; compact it from More when it gets full')} style={{ '--p': `${Math.min(100, Math.max(0, contextPercent))}%` }}><i aria-hidden="true" />{Math.round(contextPercent)}%</span>}
         <button className={`agent-chip quiet perm ${chipPermission.danger ? 'danger' : ''} ${panel === 'perm' ? 'active' : ''}`} title={tr('权限','Permissions')} onClick={(event) => toggleOptions('perm', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 3.6v3.7c0 3-2 5.3-5 6.9-3-1.6-5-3.9-5-6.9V3.6z" /></svg><span>{chipPermission.label}</span><i>⌄</i></button>
-        <button className={`agent-chip quiet icon plan ${planFirst ? 'active' : ''}`} title={tr('先只读分析并给出计划，你确认后再执行','Analyze read-only and propose a plan first; run it only after you confirm')} aria-pressed={planFirst} aria-label={tr('先出计划','Plan first')} onClick={() => setPlanFirst((value) => !value)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6" /></svg></button>
-        <button className={`agent-chip quiet icon more ${panel === 'more' || isolateRun || piCompactFirst || Object.values(piResources_run).includes(false) ? 'active' : ''}`} title={tr('更多','More')} aria-label={tr('更多','More')} onClick={(event) => toggleOptions('more', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" /></svg></button>
+        {runnerNow !== 'deepseek' && <button className={`agent-chip quiet icon plan ${planFirst ? 'active' : ''}`} title={tr('先只读分析并给出计划，你确认后再执行','Analyze read-only and propose a plan first; run it only after you confirm')} aria-pressed={planFirst} aria-label={tr('先出计划','Plan first')} onClick={() => setPlanFirst((value) => !value)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6" /></svg></button>}
+        <button className={`agent-chip quiet icon more ${panel === 'more' || isolateRun || (runnerNow === 'pi' && (piCompactFirst || Object.values(piResources_run).includes(false))) ? 'active' : ''}`} title={tr('更多','More')} aria-label={tr('更多','More')} onClick={(event) => toggleOptions('more', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" /></svg></button>
       </div> : <div className="agent-chips">
         {compareMode && <div className="variant-tabs" role="tablist" aria-label={tr('对比方案','Variants')}>{['A', 'B'].map((key) => <button key={key} role="tab" aria-selected={activeVariant === key} className={activeVariant === key ? 'selected' : ''} onClick={() => { setActiveVariant(key); setActionOptionsOpen(false); }}>{key}</button>)}</div>}
-        {enabledAgents.length > 1 && <button className={`agent-chip runner ${panel === 'runner' ? 'active' : ''}`} title={tr('执行器','Agent')} onClick={(event) => toggleOptions('runner', event)}><span>{runnerLabel}</span><i>⌄</i></button>}
+        <button className={`agent-chip runner ${panel === 'runner' ? 'active' : ''}`} title={tr('执行器','Agent')} onClick={(event) => toggleOptions('runner', event)}><span>{runnerLabel}</span><i>⌄</i></button>
         <button className={`agent-chip dir ${panel === 'dir' ? 'active' : ''}`} title={`${tr('工作目录','Working directory')}: ${effectiveDirectory || tr('使用 Wendaflow 默认目录','Use Wendaflow default directory')}`} onClick={(event) => toggleOptions('dir', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg><span>{chipDirectory}</span>{instructionLabel && <em className="chip-note">· {instructionLabel}</em>}</button>
         <button className={`agent-chip ${chipPermission.danger ? 'danger' : ''} ${panel === 'perm' ? 'active' : ''}`} title={tr('权限','Permissions')} onClick={(event) => toggleOptions('perm', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 3.6v3.7c0 3-2 5.3-5 6.9-3-1.6-5-3.9-5-6.9V3.6z" /></svg><span>{chipPermission.label}</span></button>
         <button className={`agent-chip model-chip ${panel === 'model' ? 'active' : ''}`} title={tr('模型','Model')} onClick={(event) => toggleOptions('model', event)}><span>{chipModel}</span><i>⌄</i></button>
@@ -5077,7 +5462,7 @@ function App() {
 
       {panel && <div key={panel} className={`chip-pop pop-${panel} ${actionOptionsOpen ? '' : 'closing'}`} style={{ left: popLeft }} onWheel={handleContentWheel} role="dialog" aria-label={panelTitle}>
         {panel === 'runner' && <>
-          <ModelList groups={[{ title: '', items: enabledAgents.map((id) => ({ value: id, label: AGENT_LABELS[id] })) }]} value={runnerNow} onChange={(value) => { setRunnerNow(value); setActionOptionsOpen(false); }} tr={tr} />
+          <ModelList groups={runnerGroups} value={runnerNow} onChange={(value) => { if (!enabledAgents.includes(value)) setEnabledAgents((cur) => cur.includes(value) ? cur : [...cur, value]); setRunnerNow(value); setActionOptionsOpen(false); }} tr={tr} />
           {enabledAgents.includes('pi') && <button className="pop-link" onClick={() => { setActionOptionsOpen(false); setPiImportOpen(true); }}>{tr('导入 Pi 会话…','Import a Pi session…')}</button>}
           <button className="pop-link" onClick={() => { setActionOptionsOpen(false); openAgentSettings(); }}>{tr('配置执行器…','Set up an agent…')}</button>
         </>}
@@ -5111,6 +5496,35 @@ function App() {
             <label className="inline-checkbox full-row"><input type="checkbox" checked={!!options.verbose} onChange={(event) => updateVariantSetting('claude', { verbose: event.target.checked })} />{tr('详细日志','Verbose logs')}</label>
           </div>
         </>}
+        {panel === 'model' && runnerNow === 'antigravity' && <>
+          <EffortSlider levels={['low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({ value, label: reasoningLabels[value] }))} value={options.effort || 'high'} onChange={(value) => updateVariantSetting('antigravity', { effort: value })} label={tr('推理强度','Reasoning effort')} defaultLabel={tr('默认','Default')} tr={tr} />
+          <ModelList groups={[{ title: '', items: [
+            { value: '', label: defaultModel },
+            { value: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+            { value: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)' },
+            { value: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon (High)' },
+            { value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
+            { value: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 (High)' },
+            ...(options.model && !['gemini-4-neon-high', 'gemini-4-hydrogen-high', 'gemini-4-carbon-high', 'claude-opus-5-5-high', 'claude-sonnet-5-5-high'].includes(options.model) ? [{ value: options.model, label: options.model }] : []),
+          ] }]} value={options.model || ''} onChange={(value) => updateVariantSetting('antigravity', { model: value })} tr={tr} />
+          <div className="inline-option-grid two-column">
+            <label className="full-row">{tr('自定义模型','Custom model')}<input value={options.model || ''} onChange={(event) => updateVariantSetting('antigravity', { model: event.target.value })} placeholder={tr('使用默认模型','Use default model')} /></label>
+            <label className="inline-checkbox full-row"><input type="checkbox" checked={!!options.sandbox} onChange={(event) => updateVariantSetting('antigravity', { sandbox: event.target.checked })} />{tr('沙箱隔离（限制终端权限）','Sandbox (restrict terminal permissions)')}</label>
+          </div>
+        </>}
+        {panel === 'model' && runnerNow === 'cursor' && <>
+          <ModelList groups={[{ title: '', items: [
+            { value: '', label: defaultModel },
+            { value: 'grok-4.7', label: 'Grok 4.7' },
+            { value: 'auto', label: 'Auto' },
+            { value: 'sonnet-4-thinking', label: 'Sonnet 4 Thinking' },
+            { value: 'gpt-5', label: 'GPT-5' },
+            ...(options.model && !['grok-4.7', 'auto', 'sonnet-4-thinking', 'gpt-5'].includes(options.model) ? [{ value: options.model, label: options.model }] : []),
+          ] }]} value={options.model || ''} onChange={(value) => updateVariantSetting('cursor', { model: value })} tr={tr} />
+          <div className="inline-option-grid two-column">
+            <label className="full-row">{tr('自定义模型','Custom model')}<input value={options.model || ''} onChange={(event) => updateVariantSetting('cursor', { model: event.target.value })} placeholder={tr('如 grok-4.7 或 sonnet-4-thinking','e.g. grok-4.7 or sonnet-4-thinking')} /></label>
+          </div>
+        </>}
         {panel === 'model' && runnerNow === 'deepseek' && <>
           <EffortSlider levels={['low', 'medium', 'high', 'max'].map((value) => ({ value, label: reasoningLabels[value] }))} value={options.reasoning} onChange={(value) => updateVariantSetting('deepseek', { reasoning: value })} label={tr('推理策略','Reasoning strategy')} defaultLabel={tr('默认','Default')} tr={tr} />
           <div className="inline-option-grid"><label>{tr('配置档','Profile')}<input value={options.profile} disabled /></label></div>
@@ -5126,11 +5540,13 @@ function App() {
         {panel === 'more' && <div className="pop-more">
           <label className="pop-toggle"><input type="checkbox" checked={compareMode} onChange={toggleCompare} /><span><b>{tr('并排对比','Compare')}</b><em>{tr('同一个任务用两种设置各跑一次，在隔离副本里比较结果','Run the task twice with different settings in isolated copies and compare')}</em></span></label>
           <label className="pop-toggle"><input type="checkbox" checked={isolateRun} disabled={compareMode} onChange={(event) => setIsolateRun(event.target.checked)} /><span><b>{tr('在隔离副本里运行','Run in an isolated copy')}</b><em>{tr('先在文件夹副本里改，确认后再应用到真实目录','Changes go to a copy of the folder first; apply them when you are happy')}</em></span></label>
-          <label className={`pop-toggle ${continuingPi ? '' : 'muted'}`}><input type="checkbox" checked={piCompactFirst && continuingPi} disabled={!continuingPi} onChange={(event) => setPiCompactFirst(event.target.checked)} /><span><b>{tr('先压缩上下文','Compact context first')}</b><em>{continuingPi ? tr('接着之前的会话时，先把历史压缩成摘要，省 token','When continuing a session, summarize its history first to save tokens') : tr('从一张 Pi 卡片继续时可用','Available when continuing from a Pi card')}</em></span></label>
-          <small className="pop-section">{tr('本次加载','Load for this run')}</small>
-          <div className="pop-resources">{[['skills', tr('技能','Skills')], ['extensions', tr('扩展','Extensions')], ['mcp', 'MCP'], ['contextFiles', tr('项目说明','Project instructions')]].map(([key, label]) => <label key={key}><input type="checkbox" checked={piResources_run[key] !== false} onChange={(event) => setPiResourcesRun((current) => ({ ...current, [key]: event.target.checked }))} />{label}</label>)}</div>
-          <button className="pop-link" onClick={() => { setActionOptionsOpen(false); setPiImportOpen(true); }}>{tr('导入 Pi 会话…','Import a Pi session…')}</button>
-          <button className="pop-link" onClick={() => { setActionOptionsOpen(false); openAgentSettings(); }}>{tr('Pi 设置…','Pi settings…')}</button>
+          {runnerNow === 'pi' && <>
+            <label className={`pop-toggle ${continuingPi ? '' : 'muted'}`}><input type="checkbox" checked={piCompactFirst && continuingPi} disabled={!continuingPi} onChange={(event) => setPiCompactFirst(event.target.checked)} /><span><b>{tr('先压缩上下文','Compact context first')}</b><em>{continuingPi ? tr('接着之前的会话时，先把历史压缩成摘要，省 token','When continuing a session, summarize its history first to save tokens') : tr('从一张 Pi 卡片继续时可用','Available when continuing from a Pi card')}</em></span></label>
+            <small className="pop-section">{tr('本次加载','Load for this run')}</small>
+            <div className="pop-resources">{[['skills', tr('技能','Skills')], ['extensions', tr('扩展','Extensions')], ['mcp', 'MCP'], ['contextFiles', tr('项目说明','Project instructions')]].map(([key, label]) => <label key={key}><input type="checkbox" checked={piResources_run[key] !== false} onChange={(event) => setPiResourcesRun((current) => ({ ...current, [key]: event.target.checked }))} />{label}</label>)}</div>
+            <button className="pop-link" onClick={() => { setActionOptionsOpen(false); setPiImportOpen(true); }}>{tr('导入 Pi 会话…','Import a Pi session…')}</button>
+          </>}
+          <button className="pop-link" onClick={() => { setActionOptionsOpen(false); openAgentSettings(); }}>{runnerNow === 'pi' ? tr('Pi 设置…','Pi settings…') : tr('配置执行器…','Set up an agent…')}</button>
         </div>}
         {panel === 'dir' && <>
           <div className="pop-dir-current"><small>{tr('工作目录','Working directory')}</small><code title={effectiveDirectory}>{effectiveDirectory || tr('使用 Wendaflow 默认目录','Use Wendaflow default directory')}</code></div>
@@ -5213,6 +5629,133 @@ function App() {
   // Optional plugins (Settings → Plugins). Each returns only what it adds to the UI; off means nothing.
   const plugins = usePlugins();
   const comfyPlugin = useComfyPlugin({ enabled: plugins.isEnabled('comfyui'), nodeType, setNodeType, quickThought, draft, setDraft, attachments, setAttachments, rootPosition, rootComposerOpen, setRootComposerOpen, openSettingsSection: (section) => { setSettingsSection(section); openSettings(); }, notify, tr, nodes, nodeSizes, canvasRef, viewportRef, beginHistory, endHistory, setNodes, setSelectedIds, setSelectedId, setNewNodeId, branchingFrom, closeBranch, currentNodes, activeCanvasIdRef, updateTaskNode });
+  const aiControlPlugin = useAiControlPlugin({
+    enabled: plugins.isEnabled('ai-control'),
+    enabledPluginState: plugins.state,
+    settingsOpen,
+    settingsSection,
+    closeSettings,
+    nodeType,
+    setNodeType,
+    quickThought,
+    draft,
+    setDraft,
+    drawBusy,
+    setDrawBusy,
+    drawAbortRef,
+    model,
+    cloudProfiles,
+    localProfiles,
+    normalizeChatOptions,
+    notify,
+    tr,
+    text,
+    nodes,
+    nodeSizes,
+    selectedIds,
+    canvasRef,
+    viewportRef,
+    fitViewRef,
+    beginHistory,
+    endHistory,
+    setNodes,
+    setSelectedIds,
+    setSelectedId,
+    setNewNodeId,
+    branchingFrom,
+    closeBranch,
+    setRootComposerOpen,
+    currentNodes,
+    activeCanvasIdRef,
+    activeCanvasName: activeCanvas?.name || '',
+    folders: workspaceMeta?.groups || [],
+    renameActiveCanvas: (name) => { if (activeCanvasIdRef.current) renameCanvas(activeCanvasIdRef.current, name); },
+    moveActiveCanvasToFolder: (folderName) => {
+      const clean = String(folderName || '').trim().slice(0, 60);
+      const cid = activeCanvasIdRef.current;
+      if (!clean || !cid) return;
+      const existing = (workspaceMetaRef.current?.groups || []).find((g) => g.name === clean);
+      let gid = existing?.id;
+      if (!gid) {
+        gid = `group-${crypto.randomUUID()}`;
+        changeWorkspace((meta) => ({ ...meta, groups: [...meta.groups, { id: gid, name: clean }] }));
+      }
+      setCanvasGroup([cid], gid);
+    },
+    autoLayout,
+    askConfirm,
+    generateResponse,
+    focusNodeById: (id) => {
+      const target = (typeof currentNodes === 'function' ? currentNodes() : nodes).find((item) => item.id === id);
+      if (target) focusSearchResult(target);
+    },
+  });
+  const debatePlugin = useDebatePlugin({
+    enabled: plugins.isEnabled('debate'),
+    nodeType,
+    setNodeType,
+    openSettingsSection: (section) => { setSettingsSection(section); openSettings(); },
+    quickThought,
+    draft,
+    setDraft,
+    drawBusy,
+    setDrawBusy,
+    drawAbortRef,
+    model,
+    models: modelOptions,
+    cloudProfiles,
+    localProfiles,
+    normalizeChatOptions,
+    notify,
+    tr,
+    uiLanguage,
+    nodes,
+    nodeSizes,
+    canvasRef,
+    viewportRef,
+    fitViewRef,
+    beginHistory,
+    endHistory,
+    setNodes,
+    setSelectedIds,
+    setSelectedId,
+    setNewNodeId,
+    branchingFrom: branchSource,
+    closeBranch,
+    setRootComposerOpen,
+    currentNodes,
+    activeCanvasIdRef,
+    updateTaskNode,
+  });
+  const vaultPlugin = useVaultBridgePlugin({
+    enabled: plugins.isEnabled('vault-bridge'),
+    enabledPluginState: plugins.state,
+    settingsOpen,
+    settingsSection,
+    openSettingsSection: (section) => { setSettingsSection(section); openSettings(); },
+    notify,
+    tr,
+    nodes,
+    nodeSizes,
+    selectedIds,
+    selectedId,
+    canvasRef,
+    viewportRef,
+    beginHistory,
+    endHistory,
+    setNodes,
+    setSelectedIds,
+    setSelectedId,
+    setNewNodeId,
+    activeCanvasIdRef,
+    activeCanvasName: activeCanvas?.name || '',
+    currentNodes,
+    updateTaskNode,
+    focusNodeById: (id) => {
+      const target = (typeof currentNodes === 'function' ? currentNodes() : nodes).find((item) => item.id === id);
+      if (target) focusSearchResult(target);
+    },
+  });
 
   const cardRuntime=useRef(null);
   const liveCardActions=useRef(null);
@@ -5243,13 +5786,13 @@ function App() {
     window.setTimeout(() => document.querySelector('.composer textarea')?.focus(), 60);
   }
   const piModelChoices = useMemo(() => (piInfo?.models || []).map((m) => ({ value: `${m.provider}::${m.id}`, label: `${m.provider} / ${m.name || m.id}` })), [piInfo]);
-  const cardActions={handleCardWheel,openPiHistory,compactPiSession,switchPiModel,...comfyPlugin.cardActions,executePlan,openCompare:setCompareGroupOpen,applyAgentChanges,respondAgentApproval,steerAgent,setEditDraft,setEditingNode,setInlineEditSize,saveNodeEdit,handleContentWheel,openActionArtifact,downloadActionArtifact,openLibraryItem,stopAgentJob,stopGeneration,beginResize,beginRelationDrag,toggleCollapse,startBranch,
+  const cardActions={handleCardWheel,openPiHistory,compactPiSession,switchPiModel,...comfyPlugin.cardActions,...vaultPlugin.cardActions,openCanvasLink,executePlan,openCompare:setCompareGroupOpen,applyAgentChanges,respondAgentApproval,steerAgent,setEditDraft,setEditingNode,setInlineEditSize,saveNodeEdit,handleContentWheel,openActionArtifact,downloadActionArtifact,openLibraryItem,stopAgentJob,stopGeneration,beginResize,beginRelationDrag,toggleCollapse,startBranch,
     toggleActivity:node=>setNodes(items=>items.map(item=>item.id===node.id?{...item,execution:{...(item.execution||{}),activityCollapsed:!(item.execution?.activityCollapsed!==false)}}:item))};
   if(!liveCardActions.current)liveCardActions.current=Object.fromEntries(Object.keys(cardActions).map(key=>[key,(...args)=>cardRuntime.current.actions[key](...args)]));
   useLayoutEffect(()=>{cardRuntime.current={actions:cardActions,
     pointerDown:beginNodeDrag,click:event=>{event.stopPropagation();if(Date.now()<suppressCardClickUntilRef.current)return;closeBranch();},
     doubleClick:(event,node)=>{event.stopPropagation();const lockedOwner=outermostLockedGroupFor(node.id,nodes,nodeSizes);if(lockedOwner){selectNode(lockedOwner.id);notify(tr('此卡片位于已锁定的分组框中，请先解锁分组框。','This card is inside a locked group frame. Unlock the group first.'));return;}if(!canEditCard(node)){selectNode(node.id);setInspectorOpen(true);setInspectorTab('overview');return;}event.preventDefault();if(quickThought){editQuickIdea(node);return;}selectNode(node.id);startEditingNode(node);},
-    contextMenu:(event,node)=>{event.preventDefault();event.stopPropagation();if(Date.now()<suppressContextMenuUntilRef.current)return;if(quickThought){if(!relationDragRef.current)openQuickMenu(event,node.id);return;}const nextMenu=resolveContextMenuOpen(node.id,selectedIds);if(nextMenu.keepSelection){setSelectedId(node.id);setSelectedConnections([]);setLineSelectionMenu(null);}else{selectNode(node.id);}setContextMenuClosing(false);setContextMenu({kind:'node',nodeId:node.id,ids:nextMenu.ids,x:event.clientX,y:event.clientY,openedAt:Date.now()});}
+    contextMenu:(event,node)=>{if(event.shiftKey||event.target.closest('input, textarea, [contenteditable="true"]'))return;event.preventDefault();event.stopPropagation();if(Date.now()<suppressContextMenuUntilRef.current)return;if(quickThought){if(!relationDragRef.current)openQuickMenu(event,node.id);return;}const nextMenu=resolveContextMenuOpen(node.id,selectedIds);if(nextMenu.keepSelection){setSelectedId(node.id);setSelectedConnections([]);setLineSelectionMenu(null);}else{selectNode(node.id);}setContextMenuClosing(false);setContextMenu({kind:'node',nodeId:node.id,ids:nextMenu.ids,x:event.clientX,y:event.clientY,openedAt:Date.now()});}
   };});
   // Render-time data is read only when a card's explicit visual props change.
   const cardRenderData=useMemo(()=>({helpers:{statusLabel,outputAssets,actionArtifacts},copy,tr,systemText,actions:liveCardActions.current,piModelChoices}),[uiLanguage,piModelChoices]);
@@ -5281,7 +5824,24 @@ function App() {
 
 
   return (
-    <div className={`app-shell ${threadLeafId ? 'thread-open' : ''} ${kbOpen ? 'kb-open' : ''} ${mobileSelectMode ? 'mobile-select-mode' : ''}`}>
+    <div
+      className={`app-shell ${threadLeafId ? 'thread-open' : ''} ${chatMode ? 'in-chat-mode' : ''} ${kbOpen ? 'kb-open' : ''} ${mobileSelectMode ? 'mobile-select-mode' : ''}`}
+      onContextMenu={(event) => {
+        if (event.defaultPrevented || event.shiftKey) return;
+        if (event.target.closest('input, textarea, [contenteditable="true"], a[href^="http"], a[href^="/"]')) return;
+        event.preventDefault();
+        if (event.target.closest('.topbar, .rail')) {
+          setContextMenuClosing(false);
+          setContextMenu({ kind: 'chrome', x: event.clientX, y: event.clientY, openedAt: Date.now() });
+          return;
+        }
+        const selectedText = String(window.getSelection?.()?.toString?.() || '').trim();
+        if (selectedText) {
+          setContextMenuClosing(false);
+          setContextMenu({ kind: 'selection', text: selectedText, x: event.clientX, y: event.clientY, openedAt: Date.now() });
+        }
+      }}
+    >
       {shortcutHelp && <Suspense fallback={null}><ShortcutHelp quick={quickThought} say={say} hints={editorHints} onToggleHints={()=>setEditorHints(value=>!value)} onClose={()=>setShortcutHelp(false)} /></Suspense>}
       {feedback && <div className="interaction-feedback" role="status">{feedback.message}</div>}
       {agentBridge.editing && <div className="agent-live-badge" role="status">{tr('Agent 正在编辑','Agent editing')}</div>}
@@ -5292,11 +5852,12 @@ function App() {
         <div className="project-block"><strong>Wendaflow</strong><span>{tr('让对话自由分岔','Let conversations branch freely')}</span></div>
         <button type="button" className={`mobile-canvas-trigger ${canvasMenuOpen ? 'active' : ''}`} aria-label={tr('切换画布','Switch canvas')} aria-expanded={canvasMenuOpen} onClick={() => { closeTransientPopovers(); setSearchOpen(false); setLibraryOpen(false); if (canvasMenuOpen) closeCanvasHome(); else void showCanvasHome('all'); }}>{saveUi.unsaved && <i className="mobile-unsaved-dot" aria-hidden="true" />}<span>{activeCanvas?.name || tr('未命名画布','Untitled canvas')}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
         <QuickThoughtSwitch enabled={quickThought} onToggle={toggleQuickThought} labels={quickCopy} />
-        <div className="canvas-tabs" aria-label={tr('画布标签栏','Canvas tabs')} onWheel={(event) => { const delta = event.deltaY || event.deltaX; if (!delta) return; event.preventDefault(); event.stopPropagation(); event.currentTarget.scrollLeft += delta; }}>{headerCanvases.map((canvas) => <button key={canvas.id} data-canvas-tab-id={canvas.id} draggable onDragStart={event=>event.dataTransfer.setData('application/x-wendaflow-tab',canvas.id)} onDragOver={event=>{if([...event.dataTransfer.types].includes('application/x-wendaflow-tab'))event.preventDefault();}} onDrop={event=>{const source=event.dataTransfer.getData('application/x-wendaflow-tab');if(source){event.preventDefault();changeWorkspace(meta=>reorderLibraryTabs(meta,source,canvas.id));}}} className={canvas.id === activeCanvasId ? 'active' : ''} onClick={() => switchCanvas(canvas.id)} onDoubleClick={(event) => { event.stopPropagation(); setEditingCanvasId(canvas.id); }}>{editingCanvasId === canvas.id ? <input autoFocus value={canvas.name} onClick={(event) => event.stopPropagation()} onChange={(event) => renameCanvas(canvas.id, event.target.value)} onBlur={() => { if (!canvas.name.trim()) renameCanvas(canvas.id, tr('未命名画布','Untitled canvas')); setEditingCanvasId(null); }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /> : <span title={tr('双击重命名','Double-click to rename')}>{canvas.name}</span>}<i onClick={(event) => closeCanvas(canvas.id, event)}>×</i></button>)}<button className="new-tab" aria-label={tr('新建画布','New canvas')} title={tr('新建画布','New canvas')} onClick={createCanvas}>＋</button></div>
+        <div className="canvas-tabs" aria-label={tr('画布标签栏','Canvas tabs')} onWheel={(event) => { const delta = event.deltaY || event.deltaX; if (!delta) return; event.preventDefault(); event.stopPropagation(); event.currentTarget.scrollLeft += delta; }}>{headerCanvases.map((canvas) => <button key={canvas.id} data-canvas-tab-id={canvas.id} draggable onDragStart={event=>event.dataTransfer.setData('application/x-wendaflow-tab',canvas.id)} onDragOver={event=>{if([...event.dataTransfer.types].includes('application/x-wendaflow-tab'))event.preventDefault();}} onDrop={event=>{const source=event.dataTransfer.getData('application/x-wendaflow-tab');if(source){event.preventDefault();changeWorkspace(meta=>reorderLibraryTabs(meta,source,canvas.id));}}} className={canvas.id === activeCanvasId ? 'active' : ''} onClick={() => switchCanvas(canvas.id)} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setContextMenuClosing(false); setContextMenu({ kind: 'tab', canvasId: canvas.id, x: event.clientX, y: event.clientY, openedAt: Date.now() }); }} onDoubleClick={(event) => { event.stopPropagation(); setEditingCanvasId(canvas.id); }}>{editingCanvasId === canvas.id ? <input autoFocus value={canvas.name} onClick={(event) => event.stopPropagation()} onChange={(event) => renameCanvas(canvas.id, event.target.value)} onBlur={() => { if (!canvas.name.trim()) renameCanvas(canvas.id, tr('未命名画布','Untitled canvas')); setEditingCanvasId(null); }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /> : <span title={tr('双击重命名','Double-click to rename')}>{canvas.name}</span>}<i onClick={(event) => closeCanvas(canvas.id, event)}>×</i></button>)}<button className="new-tab" aria-label={tr('新建画布','New canvas')} title={tr('新建画布','New canvas')} onClick={createCanvas}>＋</button></div>
         <div className="window-drag-strip" style={!window.wonderfulWindow?{display:'none'}:undefined} aria-label={tr('拖动窗口','Drag window')} title={tr('拖动窗口','Drag window')} onPointerDown={(event) => { if (event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); window.wonderfulWindow?.beginDrag?.(event.screenX, event.screenY); }} onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) window.wonderfulWindow?.moveDrag?.(event.screenX, event.screenY); }} onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); window.wonderfulWindow?.endDrag?.(); }} onPointerCancel={() => window.wonderfulWindow?.endDrag?.()} />
         <div className={`topbar-actions ${canvasMenuOpen?'workspace-at-home':''}`} onPointerDown={(event) => { if (event.target.closest('.cloud-account-button')) { closeTransientPopovers(); setCanvasMenuOpen(false); setSearchOpen(false); setLibraryOpen(false); } }}>
           {<PersonalCloud showTrigger={false} base={LOCAL_PROXY_URL} current={canvases.find(c=>c.id===activeCanvasId)} changeToken={nodes} activeNodeCount={nodes.length} activeTrashed={Boolean(workspaceMeta.cards[activeCanvasId]?.trashedAt)} getSnapshot={(commit=true,id=activeCanvasId)=>cloudSnapshot(id,commit)} canReceive={!quickEditor&&!editingNode&&!dragging&&!marquee&&!relationDrag} onOpen={openCloudCanvas} onAttach={attachCloudCanvas} onDetach={detachCloudCanvas} onLogout={logoutCloud} onNew={createCanvas} onStateChange={setCloudState} actionsRef={cloudActionsRef} localCanvases={canvases} localUploadCount={localUploadCandidates.length} localLinkedDocs={localLinkedDocs} collectBatchTargets={collectCloudBatchTargets} onAfterBatchUpload={!PUBLIC_WEB?refreshSavedCanvases:null}/>}
           {!PUBLIC_WEB && <TaskOverview nodes={nodes} tr={tr} runnerLabels={AGENT_LABELS} onFocus={focusSearchResult} onRespond={respondAgentApproval} />}
+          <span className="topbar-switch-spacer" aria-hidden="true" />
           <div className="notification-anchor">
             <button className={`quiet-button notification-button ${notificationsOpen ? 'active' : ''}`} aria-label={tr('通知','Notifications')} onClick={() => setNotificationsOpen((value) => { if (!value) { closeTransientPopovers({ keep: 'notifications' }); setCanvasMenuOpen(false); setSearchOpen(false); setLibraryOpen(false); } return !value; })}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{unreadNotificationCount > 0 && <b>{Math.min(99, unreadNotificationCount)}</b>}</button>
             {notificationToast && <section className={`notification-toast ${notificationToast.requiresAcknowledgement ? 'requires-confirmation' : ''}`} role="status" onClick={() => openNotificationDetail(notificationToast)}><i>{notificationToast.kind === 'update' ? '↑' : '●'}</i><div><strong>{notificationToast.title}</strong><p>{notificationToast.body}</p></div>{!notificationToast.requiresAcknowledgement && <button aria-label={tr('关闭','Close')} onClick={(event) => { event.stopPropagation(); setNotificationToast(null); }}>×</button>}</section>}
@@ -5315,7 +5876,6 @@ function App() {
           <button className="quiet-button history-button" disabled={!canUndo} onClick={undoDelete} aria-label={say('撤销','Undo')} title="Ctrl+Z"><AppIcon name="undo" /><span className="tool-label">{say('撤销','Undo')}</span></button>
         <button className="quiet-button history-button" disabled={!canRedo} onClick={()=>applyCanvasHistory(true)} aria-label={say('重做','Redo')} title="Ctrl+Shift+Z"><AppIcon name="redo" /><span className="tool-label">{say('重做','Redo')}</span></button>
         <button className="quiet-button icon-only" aria-label={text('fitCanvas')} title={text('fitCanvas')} onClick={fitView}><AppIcon name="fit" /><span className="tool-label">{tr('全览','Fit all')}</span></button>
-          <button className="quiet-button icon-only" aria-label={tr('新建分组框','New group frame')} title={`${tr('新建分组框','New group frame')} (Ctrl+G)`} onClick={() => createGroupFrame()}><AppIcon name="group" /><span className="tool-label">{tr('分组框','Group')}</span></button>
           <button className="quiet-button icon-only" aria-label={text('autoLayout')} title={text('autoLayout')} onClick={autoLayout}><AppIcon name="arrange" /><span className="tool-label">{tr('整理','Arrange')}</span></button>
           <button className={minimapOpen ? 'quiet-button icon-only active' : 'quiet-button icon-only'} aria-label={text('minimap')} aria-pressed={minimapOpen} title={text('minimap')} onClick={() => setMinimapOpen((value) => !value)}><AppIcon name="map" /><span className="tool-label">{text('minimap')}</span></button>
           <button className={focusMode ? 'quiet-button icon-only active' : 'quiet-button icon-only'} aria-label={text('focusPath')} aria-pressed={focusMode} title={text('focusPath')} onClick={() => setFocusMode((value) => !value)}><AppIcon name="focus" /><span className="tool-label">{tr('聚焦','Focus')}</span></button>
@@ -5378,6 +5938,9 @@ function App() {
         <button className={`rail-button search-rail ${searchOpen ? 'active' : ''}`} aria-label={text('search')} title={`${text('search')} (Ctrl K)`} onClick={() => { toggleFloatingPanel('search', searchOpen, setSearchOpen); setCanvasMenuOpen(false); setLibraryOpen(false); }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg><span className="rail-label">{text('search')}</span></button>
         <button className={`rail-button ${libraryOpen ? 'active' : ''}`} aria-label={text('library')} title={text('library')} onClick={() => { toggleFloatingPanel('library', libraryOpen, setLibraryOpen); setSearchOpen(false); setCanvasMenuOpen(false); }}><AppIcon name="library" /><span className="rail-label">{text('library')}</span></button>
         <button className={`rail-button ${threadLeafId ? 'active' : ''}`} aria-label={tr('线程视图','Thread view')} title={`${tr('线程视图','Thread view')} (T)`} onClick={() => toggleThread()}><AppIcon name="thread" /><span className="rail-label">{tr('线程','Thread')}</span></button>
+        {vaultPlugin.enabled && !PUBLIC_WEB && (
+          <button className={`rail-button ${vaultPlugin.drawerOpen ? 'active' : ''}`} aria-label={tr('知识库','Vault Bridge')} title={tr('Obsidian / 本地知识库','Obsidian / Local Vault')} onClick={vaultPlugin.toggleDrawer}><AppIcon name="vault" /><span className="rail-label">{tr('知识库','Vault')}</span></button>
+        )}
         <button className="rail-button rail-help" aria-label={say('快捷键帮助','Keyboard shortcuts')} title={`${say('快捷键帮助','Keyboard shortcuts')} (?)`} onClick={()=>setShortcutHelp(true)}><AppIcon name="help" /></button>
         <div className="rail-spacer" />
         <button className="rail-button" aria-label={text('settings')} title={text('settings')} onPointerDown={(event) => { event.stopPropagation(); openSettings(); }} onClick={openSettings}><AppIcon name="settings" /><span className="rail-label">{text('settings')}</span></button>
@@ -5397,7 +5960,7 @@ function App() {
         onPointerLeave={(event) => { if (event.pointerType === 'touch') return; endPointer(event); }}
         onWheel={zoomCanvas}
         onDoubleClick={handleCanvasDoubleClick}
-        onContextMenu={event=>{event.preventDefault();if(quickThought&&Date.now()>=suppressContextMenuUntilRef.current&&!quickBlankClick.current&&!relationDragRef.current)openQuickMenu(event);}}
+        onContextMenu={event=>{if(marqueeRef.current){event.preventDefault();return;}if(event.shiftKey||event.target.closest('input, textarea, [contenteditable="true"]'))return;event.preventDefault();if(Date.now()<suppressContextMenuUntilRef.current)return;if(quickThought){if(!quickBlankClick.current&&!relationDragRef.current)openQuickMenu(event);return;}if(!event.target.closest('.node,button,textarea,input,select,.composer')){setContextMenuClosing(false);setContextMenu({kind:'canvas',x:event.clientX,y:event.clientY,point:clientWorld(event),openedAt:Date.now()});}}}
         onDragEnter={handleCanvasDragEnter}
         onDragOver={handleCanvasDragOver}
         onDragLeave={handleCanvasDragLeave}
@@ -5562,7 +6125,7 @@ function App() {
                   showThinking={shouldShowNodeThinking(node)} tabIndex={node.id===selectedId?0:-1}
                   className={`node ${node.type} ${readingSize} ${textThought ? 'text-thought' : ''} ${quickThought && quickEditor?.id === node.id ? 'quick-editing' : ''} ${relationDrag?.targetId === node.id ? 'connection-target' : ''} ${relationDrag?.invalidTargetId === node.id ? 'connection-invalid' : ''} ${previewLayoutActive && !node.manualWidth && !textThought ? 'preview-reserve' : ''} ${node.color ? 'colored' : ''} ${longPreviewTitle ? 'preview-long-title' : ''} ${selectedNode ? 'selected' : ''} ${node.id === selectedId && selectedIds.size > 1 ? 'primary-selected' : ''} ${muted ? 'muted' : ''} ${dragging?.started && dragging.ids.includes(node.id) ? 'dragging' : ''} ${resizing?.id === node.id ? 'resizing' : ''} ${editingNode === node.id ? 'inline-editing' : ''} ${node.id === newNodeId ? 'newborn' : ''} ${folding ? 'folding' : ''} ${revealing ? 'revealing' : ''} ${deletingIds.has(node.id) ? 'deleting' : ''} ${detailLevel}`}
                   style={{ transform: `translate(${node.x}px, ${node.y}px)`, '--full-width': `${fullWidth}px`, '--preview-width': `${previewWidth}px`, '--preview-height': `${previewHeight}px`, '--preview-title-height': `${previewTitleLines * 1.2}em`, '--full-card-height': `${Math.max(previewHeight, previewFullHeight)}px`, '--preview-content-top': `${longPreviewTitle ? 96 : 69}px`, ...(node.color ? { '--node-tint': node.color, '--node-accent': groupAccentColor(node.color) } : {}), ...(node.manualWidth ? { '--full-height': `${node.manualHeight || 110}px`, '--full-read-height': `${Math.max(0, (node.manualHeight || 110) - 82)}px` } : {}), ...(editingNode === node.id && inlineEditSize ? { '--edit-width': `${inlineEditSize.width}px`, '--edit-height': `${inlineEditSize.height}px` } : {}) }}
-                  view={{comfyTools:comfyPlugin.enabled,dragHint:say('拖动标题或边框移动；空格拖动平移画布','Drag title or border to move; Space-drag to pan'),captionless:node.type==='thought'&&!!node.attachments?.length&&!mediaTitle&&!node.content,editing:editingNode===node.id,editDraft:editingNode===node.id?editDraft:null,previewContentPhase,displayTitle,childCount,hiddenCount,collapsed:collapsedIds.has(node.id),branching:branchingFrom===node.id}}
+                  view={{comfyTools:comfyPlugin.enabled,vaultTools:vaultPlugin.enabled,dragHint:say('拖动标题或边框移动；空格拖动平移画布','Drag title or border to move; Space-drag to pan'),captionless:node.type==='thought'&&!!node.attachments?.length&&!mediaTitle&&!node.content,editing:editingNode===node.id,editDraft:editingNode===node.id?editDraft:null,previewContentPhase,displayTitle,childCount,hiddenCount,collapsed:collapsedIds.has(node.id),branching:branchingFrom===node.id}}
                 />
               </SurfaceErrorBoundary>
             );
@@ -5581,9 +6144,9 @@ function App() {
           <section className={`composer ${composerClosing ? 'closing' : 'branching'} ${composerFileDragActive ? 'file-drag-active' : ''} ${mobileComposerToolsOpen ? 'mobile-tools-open' : ''}`} data-drop-label={copy.dropChat} aria-label={tr("创建分支","Create branch")} onDragEnter={handleComposerDragEnter} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={handleComposerDrop}>
             <div className="mobile-composer-bar">
               <span className="mobile-composer-context">↳ {branchSource.title || say('追问','Branch')}</span>
-              {(nodeType !== 'conversation' || comfyPlugin.active) && (
+              {(nodeType !== 'conversation' || comfyPlugin.active || aiControlPlugin.active || debatePlugin.active) && (
                 <button type="button" className="mobile-composer-mode-chip" onClick={() => setMobileComposerToolsOpen((v) => !v)}>
-                  {comfyPlugin.active ? 'ComfyUI' : nodeType === 'thought' ? copy.idea : nodeType === 'draw' ? tr('绘图','Draw') : copy.action}
+                  {comfyPlugin.active ? 'ComfyUI' : aiControlPlugin.active ? tr('AI 操控','AI Control') : debatePlugin.active ? tr('辩论','Debate') : nodeType === 'thought' ? copy.idea : nodeType === 'draw' ? tr('绘图','Draw') : copy.action}
                 </button>
               )}
               <button type="button" className="mobile-composer-dismiss" aria-label={tr('取消创建分支','Cancel branch')} onClick={closeBranch}>×</button>
@@ -5597,10 +6160,11 @@ function App() {
             {contextInspectorOpen && <div className="context-inspector"><header><strong>{tr("发送前上下文检查器","Pre-send context inspector")}</strong><span>{tr("点击节点可临时排除","Click a node to exclude it temporarily")}</span></header><p className="context-summary">{tr(`当前将发送 ${contextPlan(nodes, branchSource.id, [...excludedContextIds], pendingContextRelations).length} 条上下文；已排除 ${excludedContextIds.size} 条。排除节点会同时移除它携带的附件，但不会删除画布上的关系。`,`Sending ${contextPlan(nodes, branchSource.id, [...excludedContextIds], pendingContextRelations).length} context nodes; ${excludedContextIds.size} excluded. Excluding a node also excludes its attachments, without deleting any links.`)}</p><div>{contextPlan(nodes, branchSource.id, [], pendingContextRelations).map(({ node, relation }, index) => { const excluded = excludedContextIds.has(node.id); const fileCount = (node.attachments || []).length; return <button key={node.id} className={excluded ? 'excluded' : ''} onClick={() => setExcludedContextIds((current) => { const next = new Set(current); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next; })}><i>{excluded ? '−' : index + 1}</i><span><strong>{node.title}</strong><small>{relation === 'merge' ? tr('合并上下文',"Merged context") : relation === 'reference' ? tr('引用上下文',"Referenced context") : node.type === 'thought' ? tr('想法背景',"Idea background") : tr('继承上下文',"Inherited context")}</small></span>{fileCount > 0 && <em>{tr(`${fileCount} 个附件`,`${fileCount} attachments`)}</em>}</button>; })}</div></div>}
             {renderPiRunningStrip(branchSource)}
             <button type="button" className={`mobile-composer-plus ${mobileComposerToolsOpen ? 'open' : ''}`} aria-label={say('更多输入选项','More composer options')} aria-expanded={mobileComposerToolsOpen} onClick={() => setMobileComposerToolsOpen((v) => !v)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
-            <SuggestTextarea value={draft} onChange={setDraft} onSubmit={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'followUp') : createBranch} onModSubmit={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'steer') : undefined} placeholder={comfyPlugin.active ? comfyPlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，新节点会接在画布右侧……','Describe the diagram; new cards are added to the right…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' && actionRunner === 'pi' ? (runningPiSource(branchSource) ? tr('给正在运行的 Pi 补充指令：回车排队，⌘/Ctrl+回车立即引导','Tell the running Pi more: Enter queues, Cmd/Ctrl+Enter steers now') : tr('让 Pi 接着做什么……','What should Pi do next…') + '  ' + tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command')) : tr('沿着这个节点继续思考，或交给 AI 执行……','Continue from this node, or ask AI to act…')} {...suggestProps} />
+            <SuggestTextarea value={draft} onChange={setDraft} onSubmit={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'followUp') : createBranch} onModSubmit={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'steer') : undefined} placeholder={comfyPlugin.active ? comfyPlugin.placeholder : aiControlPlugin.active ? aiControlPlugin.placeholder : debatePlugin.active ? debatePlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，新节点会接在画布右侧……','Describe the diagram; new cards are added to the right…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' && actionRunner === 'pi' ? (runningPiSource(branchSource) ? tr('给正在运行的 Pi 补充指令：回车排队，⌘/Ctrl+回车立即引导','Tell the running Pi more: Enter queues, Cmd/Ctrl+Enter steers now') : tr('让 Pi 接着做什么……','What should Pi do next…') + '  ' + tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command')) : tr('沿着这个节点继续思考，或交给 AI 执行……','Continue from this node, or ask AI to act…')} {...suggestProps} />
             {!!attachments.length && <div className="attachment-chips">{attachments.map((item) => <button key={item.id} onClick={() => setAttachments((current) => current.filter((attachment) => attachment.id !== item.id))}>{item.name}<span>×</span></button>)}</div>}
             <div className="composer-bottom"><button className="attach-button" aria-label={copy.attach} title={copy.attach} onClick={() => attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg></button><input ref={attachmentRef} type="file" multiple hidden onChange={addAttachments} />
-              {(nodeType === 'conversation' || nodeType === 'draw') && renderConversationControls()}
+              {(nodeType === 'conversation' || nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active) && renderConversationControls()}
+              {debatePlugin.active && debatePlugin.renderComposerControls()}
               {comfyPlugin.active && comfyPlugin.renderComposerControls()}
               {nodeType === 'action' && renderActionRunnerControls()}
               {nodeType === 'conversation' && <span className="parallel-anchor">
@@ -5652,11 +6216,11 @@ function App() {
               </span>}
               
               <span className="shortcut">{copy.shortcut}</span>
-              <button className="send-button" onClick={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'followUp') : createBranch}>{drawBusy && nodeType === 'draw' ? '■' : '↑'}</button>
+              <button className="send-button" onClick={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'followUp') : createBranch}>{drawBusy && (nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active) ? '■' : '↑'}</button>
             </div>
           </section>
         )}
-        {!quickThought && (!nodes.length || rootComposerOpen) && <section className={`composer branching empty-composer root-composer ${rootComposerClosing ? 'closing' : ''} ${composerFileDragActive ? 'file-drag-active' : ''} ${mobileComposerToolsOpen ? 'mobile-tools-open' : ''}`} data-drop-label={copy.dropChat} aria-label={tr("创建新的起点","Create a starting point")} onDragEnter={handleComposerDragEnter} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={handleComposerDrop}>{(nodes.length > 0 || nodeType !== 'conversation' || comfyPlugin.active) && <div className="mobile-composer-bar"><span className="mobile-composer-context">{comfyPlugin.active ? 'ComfyUI' : nodeType === 'thought' ? copy.idea : nodeType === 'draw' ? tr('绘图','Draw') : nodeType === 'action' ? copy.action : say('新起点','New start')}</span>{!!nodes.length && <button type="button" className="mobile-composer-dismiss" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div>}<div className="composer-context-row">{renderModeSwitch()}<div className="composer-context">{nodes.length ? (tr('新起点 · 不继承任何上下文','New starting point · No inherited context')) : copy.newCanvas}</div>{renderPiSessionPills(null)}{!!nodes.length && <button className="composer-close" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div><button type="button" className={`mobile-composer-plus ${mobileComposerToolsOpen ? 'open' : ''}`} aria-label={say('更多输入选项','More composer options')} aria-expanded={mobileComposerToolsOpen} onClick={() => setMobileComposerToolsOpen((v) => !v)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button><SuggestTextarea autoFocus={typeof window === 'undefined' || window.innerWidth > 700} value={draft} onChange={setDraft} onSubmit={createFirstNode} placeholder={comfyPlugin.active ? comfyPlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，例如：画出这个程序的原理图……','Describe the diagram, e.g. the architecture of this app…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' ? (enabledAgents.length ? tr(`描述要交给${AGENT_LABELS[actionRunner] || actionRunner}的任务……`,`Describe the task for ${AGENT_LABELS[actionRunner] || actionRunner}…`) + (actionRunner === 'pi' ? '  ' + tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command') : '') : tr('先在 设置 → 行动模式 里启用一个执行器','Enable an agent in Settings → Action mode first')) : nodeType === 'thought' ? copy.ideaHint : copy.rootHint} {...suggestProps} />{!!attachments.length && <div className="attachment-chips">{attachments.map((item) => <button key={item.id} onClick={() => setAttachments((current) => current.filter((attachment) => attachment.id !== item.id))}>{item.name}<span>×</span></button>)}</div>}<div className="composer-bottom"><button className="attach-button" aria-label={copy.attach} title={copy.attach} onClick={() => attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg></button><input ref={attachmentRef} type="file" multiple hidden onChange={addAttachments} />{(nodeType === 'conversation' || nodeType === 'draw') && renderConversationControls()}{comfyPlugin.active && comfyPlugin.renderComposerControls()}{nodeType === 'action' && renderActionRunnerControls()}<span className="shortcut">{copy.shortcut}</span><button className="send-button" aria-label={tr("发送","Send")} disabled={!(drawBusy && nodeType === 'draw') && !draft.trim() && !attachments.length} onClick={createFirstNode}>{drawBusy && nodeType === 'draw' ? '■' : '↑'}</button></div></section>}
+        {!quickThought && (!nodes.length || rootComposerOpen) && <section className={`composer branching empty-composer root-composer ${rootComposerClosing ? 'closing' : ''} ${composerFileDragActive ? 'file-drag-active' : ''} ${mobileComposerToolsOpen ? 'mobile-tools-open' : ''}`} data-drop-label={copy.dropChat} aria-label={tr("创建新的起点","Create a starting point")} onDragEnter={handleComposerDragEnter} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={handleComposerDrop}>{(nodes.length > 0 || nodeType !== 'conversation' || comfyPlugin.active || aiControlPlugin.active || debatePlugin.active) && <div className="mobile-composer-bar"><span className="mobile-composer-context">{comfyPlugin.active ? 'ComfyUI' : aiControlPlugin.active ? tr('AI 操控','AI Control') : debatePlugin.active ? tr('辩论','Debate') : nodeType === 'thought' ? copy.idea : nodeType === 'draw' ? tr('绘图','Draw') : nodeType === 'action' ? copy.action : say('新起点','New start')}</span>{!!nodes.length && <button type="button" className="mobile-composer-dismiss" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div>}<div className="composer-context-row">{renderModeSwitch()}<div className="composer-context">{nodes.length ? (tr('新起点 · 不继承任何上下文','New starting point · No inherited context')) : copy.newCanvas}</div>{renderPiSessionPills(null)}{!!nodes.length && <button className="composer-close" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div><button type="button" className={`mobile-composer-plus ${mobileComposerToolsOpen ? 'open' : ''}`} aria-label={say('更多输入选项','More composer options')} aria-expanded={mobileComposerToolsOpen} onClick={() => setMobileComposerToolsOpen((v) => !v)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button><SuggestTextarea autoFocus={typeof window === 'undefined' || window.innerWidth > 700} value={draft} onChange={setDraft} onSubmit={createFirstNode} placeholder={comfyPlugin.active ? comfyPlugin.placeholder : aiControlPlugin.active ? aiControlPlugin.placeholder : debatePlugin.active ? debatePlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，例如：画出这个程序的原理图……','Describe the diagram, e.g. the architecture of this app…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' ? (enabledAgents.length ? tr(`描述要交给${AGENT_LABELS[actionRunner] || actionRunner}的任务……`,`Describe the task for ${AGENT_LABELS[actionRunner] || actionRunner}…`) + (actionRunner === 'pi' ? '  ' + tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command') : '') : tr('先在 设置 → 行动模式 里启用一个执行器','Enable an agent in Settings → Action mode first')) : nodeType === 'thought' ? copy.ideaHint : copy.rootHint} {...suggestProps} />{!!attachments.length && <div className="attachment-chips">{attachments.map((item) => <button key={item.id} onClick={() => setAttachments((current) => current.filter((attachment) => attachment.id !== item.id))}>{item.name}<span>×</span></button>)}</div>}<div className="composer-bottom"><button className="attach-button" aria-label={copy.attach} title={copy.attach} onClick={() => attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg></button><input ref={attachmentRef} type="file" multiple hidden onChange={addAttachments} />{(nodeType === 'conversation' || nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active) && renderConversationControls()}{debatePlugin.active && debatePlugin.renderComposerControls()}{comfyPlugin.active && comfyPlugin.renderComposerControls()}{nodeType === 'action' && renderActionRunnerControls()}<span className="shortcut">{copy.shortcut}</span><button className="send-button" aria-label={tr("发送","Send")} disabled={!(drawBusy && (nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active)) && !draft.trim() && !attachments.length} onClick={createFirstNode}>{drawBusy && (nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active) ? '■' : '↑'}</button></div></section>}
       </main>
 
       {relationDrag && <div className="relation-drag-tip" style={{ left: relationDrag.x + 14, top: relationDrag.y + 14 }}>{relationDrag.quick ? (relationDrag.intent==='cycle'?say('会形成循环，不能连接','Would create a cycle'):relationDrag.intent==='self'?say('不能连接到自己','Cannot connect to itself'):relationDrag.intent==='invalid'?say('请选择想法卡片','Choose an idea card'):relationDrag.intent==='reparent'?(relationDrag.extra?say('松开添加为另一个父节点（原父节点保留；按住 Alt 改为移动分支）','Release to add another parent (keeps current; hold Alt to move branch)'):say('松开将移动分支（替换原父节点）','Release to move branch (replaces current parent)')):relationDrag.intent==='connected'?say('这两个想法已连接','Already connected'):relationDrag.targetId?say('松开建立母子关系','Release to connect parent and child'):quickCopy.connect) : relationDrag.targetId ? tr('松开以选择关系','Release to choose relation') : tr('拖到另一个节点','Drag to another node')}</div>}
@@ -5671,7 +6235,9 @@ function App() {
         copySelectedNodes, recolorGroup, toggleGroupCollapse, toggleGroupLock,
         toggleGroupAutoFit, cycleGroupBorderStyle, fitGroupToCards, selectGroupContents,
         openInspector, openThread, unpackGroupToCard, deleteGroupWithCards,
-        startBranch, startEditingNode, packSubtreeAsGroup, toggleCollapse,
+        startBranch, startEditingNode, packSubtreeAsGroup, toggleCollapse, copyCanvasLink,
+        copyCanvasNameLink, fitView, autoLayout, openChatMode, canvases, setEditingCanvasId, duplicateBrowserCanvas, closeCanvas, switchCanvas,
+        createCanvas, openSearch: () => setSearchOpen(true), openSettings: () => setSettingsOpen(true), notify,
         enterMobileSelectMode: () => setMobileSelectMode(true),
         startNewAtPoint: (point) => {
           if (quickThought) { createQuickIdea(point); return; }
@@ -5738,7 +6304,7 @@ function App() {
 
       {threadLeafId && threadIdx && (
         <SurfaceErrorBoundary variant="panel" resetKey={threadLeafId} tr={tr} onClose={closeThread}>
-          <ThreadView index={threadIdx} leafId={threadLeafId} focusId={threadFocusId} composerFrom={branchingFrom && !composerClosing ? branchingFrom : null} canAsk={!quickThought} tr={tr} statusLabel={statusLabel} language={uiLanguage} onSelect={pickThreadLine} onBranch={(node) => startBranch(node)} onLocate={locateOnCanvas} onCopy={copyThreadText} onStop={stopThreadCard} onClose={closeThread} />
+          <ThreadView index={threadIdx} leafId={threadLeafId} focusId={threadFocusId} composerFrom={branchingFrom && !composerClosing ? branchingFrom : null} canAsk={!quickThought} tr={tr} statusLabel={statusLabel} language={uiLanguage} onSelect={pickThreadLine} onBranch={(node) => startBranch(node)} onLocate={locateOnCanvas} onCopy={copyThreadText} onStop={stopThreadCard} onOpenCanvasLink={openCanvasLink} onCopyCanvasLink={copyCanvasLink} onDeleteNode={(id) => deleteSelection(new Set([id]))} onClose={closeThread} />
         </SurfaceErrorBoundary>
       )}
       {inspectorOpen && selected && selectedIds.size === 1 ? (
@@ -5814,7 +6380,25 @@ function App() {
         />
       )}
       {deleteUndo && deleteUndo.atNodes===nodes && <div className="undo-toast"><span>{deleteUndo.sliced?quickCopy.sliced:tr(`已删除 ${deleteUndo.nodes.length} 个节点`,`${deleteUndo.nodes.length} nodes deleted`)}</span><button onClick={undoDelete}>{tr('撤销','Undo')} <small>Ctrl Z</small></button></div>}
-      {searchOpen && <SearchPanel searchQuery={searchQuery} setSearchQuery={setSearchQuery} searchResults={searchResults} focusSearchResult={focusSearchResult} onClose={() => closeFloatingPanel('search', setSearchOpen)} copy={copy} text={text} />}
+      {searchOpen && (
+        <SearchPanel
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          searchScope={searchScope}
+          setSearchScope={setSearchScope}
+          searchResults={searchResults}
+          globalSearchResults={globalSearchData.hits}
+          searchedCanvasCount={globalSearchData.searchedCanvasCount}
+          focusSearchResult={focusSearchResult}
+          onOpenGlobalResult={openGlobalSearchResult}
+          onCopyText={copyThreadText}
+          activeCanvasName={activeCanvas?.name || ''}
+          onClose={() => closeFloatingPanel('search', setSearchOpen)}
+          copy={copy}
+          tr={tr}
+          text={text}
+        />
+      )}
       {libraryOpen && <LibraryPanel libraryItems={libraryItems} libraryUploadRef={libraryUploadRef} nodes={nodes} branchSource={branchSource} addAttachments={addAttachments} setRootComposerOpen={setRootComposerOpen} openLibraryItem={openLibraryItem} focusSearchResult={focusSearchResult} addLibraryItemToInput={addLibraryItemToInput} removeLibraryItem={removeLibraryItem} onClose={() => closeFloatingPanel('library', setLibraryOpen)} tr={tr} text={text} />}
       {minimapOpen && <CanvasMiniMap visibleNodes={visibleNodes} nodeSizes={nodeSizes} selectedIds={selectedIds} miniBounds={miniBounds} withInspector={Boolean(inspectorOpen && selected)} onNavigate={navigateMiniMap} text={text} />}
       {confirmDialog && <ConfirmDialog title={confirmDialog.title} message={confirmDialog.message} actions={confirmDialog.actions} onAnswer={answerConfirm} />}
@@ -5833,6 +6417,9 @@ function App() {
             { id: 'notifications', label: tr('通知','Notifications') },
             { id: 'plugins', label: tr('插件','Plugins') },
             ...(comfyPlugin.settingsSection ? [comfyPlugin.settingsSection] : []),
+            ...(aiControlPlugin.settingsSection ? [aiControlPlugin.settingsSection] : []),
+            ...(debatePlugin.settingsSection ? [debatePlugin.settingsSection] : []),
+            ...(vaultPlugin.settingsSection ? [vaultPlugin.settingsSection] : []),
             { id: 'cloud', label: say('个人云端','Personal Cloud') },
             { id: 'project', label: text('projectData') },
             { id: 'about', label: tr('关于','About') },
@@ -5843,6 +6430,9 @@ function App() {
           {settingsSection === 'appearance' && <Suspense fallback={null}><AppearancePanel theme={theme} onThemeChange={setTheme} language={uiLanguage} onLanguageChange={selectUiLanguage} languages={UI_LANGUAGES} previewEnabled={previewEnabled} onPreviewChange={setPreviewEnabled} canvasHints={canvasHints} onCanvasHintsChange={setCanvasHints} customTheme={customTheme} onCustomThemeChange={setCustomTheme} text={text} copy={copy} tr={tr} /></Suspense>}
           {settingsSection === 'agents' && <Suspense fallback={null}><AgentsPanel enabled={enabledAgents} onToggle={toggleAgent} settings={agentSettings} onSettingChange={(runner, patch) => setAgentSettings((current) => ({ ...current, [runner]: { ...current[runner], ...patch } }))} detection={agentDetection} onRedetect={detectAgents} piInfo={piInfo} piLevels={piLevels} piResources={piResources} onReloadPi={loadPiInfo} systemNotifications={systemNotifications} onSystemNotificationsChange={changeSystemNotifications} workspaceConfig={workspaceConfig} onSaveWorkspace={saveDefaultWorkspace} onPickWorkspace={pickDefaultWorkspace} tr={tr} /></Suspense>}
           {settingsSection === 'comfyui' && comfyPlugin.renderSettings()}
+          {settingsSection === 'ai-control' && aiControlPlugin.renderSettings()}
+          {settingsSection === 'debate' && debatePlugin.renderSettings()}
+          {settingsSection === 'vault-bridge' && vaultPlugin.renderSettings()}
           {settingsSection === 'notifications' && (
             <Page title={tr('应用内通知','In-app notifications')} description={tr('仅当 Wendaflow 正在运行时接收通知；关闭软件后不会保留后台连接。','Receive notifications only while Wendaflow is running. No background connection is kept after you close the app.')}>
               <Group>
@@ -5862,7 +6452,12 @@ function App() {
               <Group>
                 {PLUGINS.map(({ id, localOnly }) => {
                   const unavailable = localOnly && PUBLIC_WEB;
-                  const info = { comfyui: ['ComfyUI', tr('输入框多出“ComfyUI”模式：直接输入提示词或从任意卡片分岔，调用本机 ComfyUI 生成图片卡片，支持内置模板与导入自定义 API 工作流。需要本机运行 ComfyUI。','Adds a “ComfyUI” composer mode: type a prompt or branch from any card to generate image cards with your local ComfyUI, using built-in templates or custom API workflows. Requires ComfyUI running on this computer.')] }[id];
+                  const info = {
+                    comfyui: ['ComfyUI', tr('输入框多出“ComfyUI”模式：直接输入提示词或从任意卡片分岔，调用本机 ComfyUI 生成图片卡片，支持内置模板与导入自定义 API 工作流。需要本机运行 ComfyUI。','Adds a “ComfyUI” composer mode: type a prompt or branch from any card to generate image cards with your local ComfyUI, using built-in templates or custom API workflows. Requires ComfyUI running on this computer.')],
+                    'ai-control': [tr('AI 操控（内置助手与外部 MCP）','AI Control (Built-in & MCP)'), tr('输入框多出“AI 操控”模式，让当前模型直接编辑、分组、配色、排版与整理画布（支持 Ctrl+Z 撤销）；本机版同时提供 Claude Code、Codex、Cursor、Antigravity 等外部 AI 一键接入 MCP。','Adds an “AI Control” composer mode so your model can edit, group, color, arrange, and organize the canvas directly (undoable with Ctrl+Z); on desktop, also enables one-click MCP setup for Claude Code, Codex, Cursor, Antigravity, and more.')],
+                    debate: [tr('多模型辩论与裁决擂台','Multi-model Debate & Verdict Arena'), tr('输入框多出“辩论”模式：让多个立场或模型围绕同一议题并行交锋（支持 2 轮交叉反驳），并自动汇合生成裁决卡。','Adds a "Debate" mode in the composer: pits multiple stances or models in parallel (with optional Round 2 cross-rebuttal) and merges them into a Judge verdict card.')],
+                    'vault-bridge': [tr('Obsidian / 本地知识库桥接','Obsidian / Markdown Vault Bridge'), tr('双向连接本机 Obsidian 知识库或 Markdown 文件夹：把笔记拉进画布、卡片一键刷新与写回，并将画布导出为 Obsidian Markdown。','Two-way bridge to a local Obsidian Vault or Markdown folder: pull notes onto the canvas, refresh/write-back cards, and export canvases as Markdown.')],
+                  }[id];
                   return <Row key={id} title={info[0]} hint={unavailable ? tr('公开网页版不可用，请使用本机版本。','Not available on the public web version. Use the local version.') : info[1]}>
                     {!unavailable && plugins.isEnabled(id) && <Button className="small" onClick={() => setSettingsSection(id)}>{tr('配置','Configure')}</Button>}
                     <Switch checked={!unavailable && plugins.isEnabled(id)} onChange={(value) => { if (!unavailable) plugins.setEnabled(id, value); }} label={info[0]} onLabel={text('enabled')} offLabel={text('disabled')} />
@@ -5961,6 +6556,86 @@ function App() {
           )}
         </SettingsDialog>
       )}
+      {vaultPlugin.renderDrawer()}
+      <ViewModeSwitch
+        mode={chatMode ? 'chat' : 'canvas'}
+        onSelectCanvas={closeChatMode}
+        onSelectChat={openChatMode}
+        hidden={Boolean(canvasMenuOpen && canvasManagementOpen)}
+        hasWindowControls={Boolean(window.wonderfulWindow)}
+        tr={tr}
+      />
+      {chatMode && chatIdx && (
+        <SurfaceErrorBoundary variant="panel" resetKey={activeCanvasId || 'chat'} tr={tr} onClose={closeChatMode}>
+          <ChatModeView
+            index={chatIdx}
+            leafId={chatLeafId}
+            canvasName={activeCanvas?.name || ''}
+            canvases={canvases.filter((c) => c && c.id && !workspaceMeta.cards[c.id]?.trashedAt)}
+            activeCanvasId={activeCanvasId}
+            onSwitchCanvas={(id) => void switchCanvas(id)}
+            onOpenSearch={() => { setSearchOpen(true); }}
+            model={model}
+            setModel={setModel}
+            modelOptions={modelOptions}
+            draft={draft}
+            setDraft={setDraft}
+            attachments={attachments}
+            setAttachments={setAttachments}
+            externalForkNode={chatExternalForkNode}
+            onClearExternalFork={() => setChatExternalForkNode(null)}
+            onAddAttachments={addAttachments}
+            onSendMessage={(payload) => void sendChatModeMessage(payload)}
+            onNewChat={() => { setChatLeafId(NEW_CHAT_LEAF); setChatExternalForkNode(null); }}
+            onSelectThread={(nextLeaf) => { setChatLeafId(nextLeaf); setChatExternalForkNode(null); }}
+            onLocateOnCanvas={focusSearchResult}
+            onCopy={copyThreadText}
+            onStop={stopThreadCard}
+            onRetry={(node) => void retryGeneration(node)}
+            onDeleteNode={(id) => deleteSelection(new Set([id]))}
+            onDeleteThread={deleteThreadSubtree}
+            onRenameNode={(id, title) => {
+              beginHistory();
+              setNodes((items) => items.map((item) => (item.id === id ? { ...item, title } : item)));
+              endHistory();
+            }}
+            onCopyCanvasLink={copyCanvasLink}
+            onCopyCanvasNameLink={copyCanvasNameLink}
+            onBranchQuote={handleSelectionBranchQuote}
+            onExtractQuote={handleSelectionExtractQuote}
+            onExitChatMode={closeChatMode}
+            onOpenSettings={openSettings}
+            onOpenCanvasLink={openCanvasLink}
+            statusLabel={statusLabel}
+            systemText={systemText}
+            language={uiLanguage}
+            tr={tr}
+            actionAvailable={!PUBLIC_WEB}
+            composerMode={nodeType === 'action' ? 'action' : 'conversation'}
+            onChangeComposerMode={(next) => setNodeType(next)}
+            actionRunner={actionRunner}
+            actionRunnerLabel={AGENT_LABELS[actionRunner] || actionRunner}
+            enabledAgentsCount={enabledAgents.length}
+            suggestProps={suggestProps}
+            renderActionRunnerControls={renderActionRunnerControls}
+            renderPiSessionPills={renderPiSessionPills}
+            renderPiRunningStrip={renderPiRunningStrip}
+            runningPiSource={runningPiSource}
+            onSteerRunningPi={(node, behavior) => void sendToRunningPi(node, behavior)}
+            actionActions={liveCardActions.current}
+            actionArtifacts={actionArtifacts}
+            piModelChoices={piModelChoices}
+          />
+        </SurfaceErrorBoundary>
+      )}
+      <SelectionBranchPopover
+        disabled={quickThought || Boolean(editingNode) || Boolean(quickEditor) || settingsOpen || canvasMenuOpen}
+        nodes={nodes}
+        onBranchQuote={handleSelectionBranchQuote}
+        onExtractQuote={handleSelectionExtractQuote}
+        onCopyQuote={copyThreadText}
+        tr={tr}
+      />
     </div>
   );
 }

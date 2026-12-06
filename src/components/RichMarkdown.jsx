@@ -1,8 +1,18 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { normalizeMathDelimiters } from "./markdownMath.mjs";
+import {
+  CANVAS_LINK_SCHEME,
+  parseCanvasLinkHref,
+  transformWikiLinks,
+} from "../canvas/canvasLinks.mjs";
 import "./rich-markdown.css";
+
+function safeUrlTransform(url) {
+  if (typeof url === "string" && url.startsWith(CANVAS_LINK_SCHEME)) return url;
+  return defaultUrlTransform(url);
+}
 
 const BASE_REMARK_PLUGINS = [remarkGfm];
 const EMPTY_REHYPE_PLUGINS = [];
@@ -144,6 +154,7 @@ export const RichMarkdown = memo(function RichMarkdown({
   isAction = false,
   artifacts = [],
   openActionArtifact,
+  onOpenCanvasLink,
   tr,
 }) {
   const hasMath = mightContainMath(content);
@@ -158,14 +169,40 @@ export const RichMarkdown = memo(function RichMarkdown({
     return () => { alive = false; };
   }, [hasMath, mathReady]);
 
-  const normalized = useMemo(
-    () => (hasMath ? normalizeMathDelimiters(content || "") : content || ""),
-    [content, hasMath],
-  );
+  const normalized = useMemo(() => {
+    const base = hasMath ? normalizeMathDelimiters(content || "") : content || "";
+    return transformWikiLinks(base);
+  }, [content, hasMath]);
 
   const components = useMemo(
     () => ({
       a: ({ href, children, ...props }) => {
+        const canvasLink = parseCanvasLinkHref(href);
+        if (canvasLink) {
+          return (
+            <a
+              {...props}
+              href={href}
+              className="wf-canvas-link"
+              title={
+                canvasLink.canvasName && canvasLink.cardQuery
+                  ? `${canvasLink.canvasName} # ${canvasLink.cardQuery}`
+                  : canvasLink.canvasName || canvasLink.cardQuery
+              }
+              onPointerDown={(event) => {
+                if (event.button !== 2) event.stopPropagation();
+              }}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onOpenCanvasLink?.(canvasLink);
+              }}
+            >
+              <span className="wf-canvas-link-glyph" aria-hidden="true">↗</span>
+              <span>{children}</span>
+            </a>
+          );
+        }
         const external = isExternalHref(href);
         return (
           <a
@@ -200,11 +237,12 @@ export const RichMarkdown = memo(function RichMarkdown({
         return <pre>{children}</pre>;
       },
     }),
-    [isAction, artifacts, openActionArtifact, tr],
+    [isAction, artifacts, openActionArtifact, onOpenCanvasLink, tr],
   );
 
   return (
     <ReactMarkdown
+      urlTransform={safeUrlTransform}
       remarkPlugins={hasMath && mathReady ? mathReady.remark : BASE_REMARK_PLUGINS}
       rehypePlugins={hasMath && mathReady ? mathReady.rehype : EMPTY_REHYPE_PLUGINS}
       components={components}

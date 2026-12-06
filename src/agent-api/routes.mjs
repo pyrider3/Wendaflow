@@ -37,12 +37,13 @@ async function readBody(req, limit = 2_000_000) {
   return value;
 }
 
-export function createAgentRoutes({ hub, service, token }) {
+export function createAgentRoutes({ hub, service, token, isExternalAllowed = () => true }) {
   const json = (res, status, body, headers = {}) => { res.writeHead(status, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
 
   async function handleAgent(req, res, url) {
     // A browser always sends Origin on cross-site requests; agents never do.
     if (req.headers.origin) return json(res, 403, { error: 'Agent API 不接受网页请求' });
+    if (!isExternalAllowed()) return json(res, 403, { error: '外部 AI 操控已在 设置 → AI 操控 中暂停', code: 'external_control_paused' });
     if (!tokenMatches(token(), req.headers.authorization || req.headers['x-wendaflow-token'])) return json(res, 401, { error: '缺少或错误的 Wendaflow 本地令牌' });
     const name = url.pathname.slice('/agent-api/v1/'.length);
     const method = METHODS[name];

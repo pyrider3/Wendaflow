@@ -12,6 +12,9 @@ const I18N_SOURCES = [
   'src/i18n/settings.mjs',
   'src/i18n/workflow.mjs',
   'src/plugins/comfyui/i18n.mjs',
+  'src/plugins/ai-control/i18n.mjs',
+  'src/plugins/debate/i18n.mjs',
+  'src/plugins/vault-bridge/i18n.mjs',
 ];
 const VIRTUAL_PREFIX = 'virtual:wendaflow-i18n/';
 const RESOLVED_PREFIX = '\0' + VIRTUAL_PREFIX;

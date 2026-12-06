@@ -1,6 +1,22 @@
 import React, { useState } from "react";
 import { Button } from "./settings/ui.jsx";
 import { CUSTOM_PRESETS, DEFAULT_CUSTOM_THEME, normalizeCustomTheme } from "../themes/custom-theme.mjs";
+import { useSlidingThumb } from "./useSlidingThumb.js";
+
+function CustomSegment({ label, value, options, onSelect }) {
+  const { containerRef, thumbStyle } = useSlidingThumb(value);
+  return (
+    <div className="ct-seg-row">
+      <span className="ct-label">{label}</span>
+      <div ref={containerRef} className="ct-seg has-slide-thumb" role="radiogroup" aria-label={label}>
+        <span className="wf-slide-thumb" style={thumbStyle} aria-hidden="true" />
+        {options.map(([option, text]) => (
+          <button key={option} type="button" role="radio" aria-checked={value === option} className={value === option ? "selected" : ""} onClick={() => onSelect(option)}>{text}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 // Settings → Appearance → Custom: quick starts, a live preview, then colours, shape, grid, type and effects.
 // The page's --custom-* variables update as you edit, so the preview (and the canvas behind) follow at once.
@@ -96,14 +112,7 @@ export function CustomThemeEditor({ value, onChange, tr }) {
           </label>
         </div>
         {segments.map(([key, label, options]) => (
-          <div key={key} className="ct-seg-row">
-            <span className="ct-label">{label}</span>
-            <div className="ct-seg" role="radiogroup" aria-label={label}>
-              {options.map(([option, text]) => (
-                <button key={option} type="button" role="radio" aria-checked={value[key] === option} className={value[key] === option ? "selected" : ""} onClick={() => set({ [key]: option })}>{text}</button>
-              ))}
-            </div>
-          </div>
+          <CustomSegment key={key} label={label} value={value[key]} options={options} onSelect={(option) => set({ [key]: option })} />
         ))}
       </section>
 

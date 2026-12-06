@@ -1,0 +1,199 @@
+/* Cross-canvas global search scope controls, animated sliding pill, keyboard highlight, & badges */
+:root .app-shell .search-panel {
+  width: min(444px, calc(100vw - 92px));
+  animation: search-pop-enter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes search-pop-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.search-input-icon {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--sx-muted, #76837c);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.search-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sx-muted, #76837c);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.search-clear-btn:hover {
+  background: color-mix(in srgb, var(--sx-text, #222) 10%, transparent);
+  color: var(--sx-text, #222);
+}
+
+.search-clear-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.search-scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 0 2px;
+}
+
+.search-scope-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--sx-line, rgba(128, 128, 128, 0.16));
+  background: var(--sx-sunken, rgba(0, 0, 0, 0.04));
+}
+
+.search-scope-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 7px;
+  background: var(--sx-raised, #ffffff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+  transform: translateX(calc(var(--scope-i, 0) * 100%));
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.search-scope-tab {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 12px;
+  background: transparent;
+  color: var(--sx-muted, #66736c);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.18s ease;
+}
+
+.search-scope-tab:hover {
+  color: var(--sx-text, #1f2b25);
+}
+
+.search-scope-tab.active {
+  color: var(--sx-text, #1f2b25);
+}
+
+.search-scope-meta {
+  font-size: 11px;
+  color: var(--sx-muted, #7d8982);
+  white-space: nowrap;
+}
+
+.search-result-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.search-result-head strong {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.search-canvas-pill {
+  flex: 0 0 auto;
+  max-width: 124px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 560;
+  background: color-mix(in srgb, var(--sx-accent, #1b7556) 13%, transparent);
+  color: var(--sx-accent, #1b7556);
+  border: 0.5px solid color-mix(in srgb, var(--sx-accent, #1b7556) 28%, transparent);
+}
+
+.search-canvas-pill.current {
+  background: color-mix(in srgb, var(--sx-text, #1f2b25) 7%, transparent);
+  color: var(--sx-muted, #6f7c75);
+  border-color: transparent;
+}
+
+:root .app-shell .search-results > button {
+  animation: none;
+  transition: background-color 0.16s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root .app-shell .search-results > button.active,
+:root .app-shell .search-results > button:hover {
+  background: color-mix(in srgb, var(--sx-accent, #1b7556) 11%, var(--sx-sunken, rgba(128, 128, 128, 0.08)));
+  transform: translateX(2px);
+}
+
+:root .app-shell .search-results > button small {
+  max-width: 300px;
+}
+
+.search-hl {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--sx-accent, #1b7556) 22%, transparent);
+  color: inherit;
+  font-weight: 600;
+}
+
+.search-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.search-kbd-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--sx-muted, #7d8982);
+}
+
+.search-kbd-legend kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 0.5px solid var(--sx-line-strong, rgba(128, 128, 128, 0.3));
+  background: var(--sx-sunken, rgba(0, 0, 0, 0.05));
+  font-family: inherit;
+  font-size: 10px;
+}

@@ -190,7 +190,7 @@ html, body, #root, :root .app-shell {
 
   :root .app-shell .topbar-actions {
     margin-left: auto;
-    gap: 0;
+    gap: 6px;
     flex-shrink: 0;
     pointer-events: none;
   }

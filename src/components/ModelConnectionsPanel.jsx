@@ -3,6 +3,7 @@ import { Button, Page } from "./settings/ui.jsx";
 import { ProviderMark } from "./ModelMenu.jsx";
 import { probeModelProfile } from "../modelGateway.js";
 import { PUBLIC_WEB } from "../localProxy.js";
+import { useSlidingThumb } from "./useSlidingThumb.js";
 
 const GEMINI = "https://generativelanguage.googleapis.com/v1beta";
 // Ready-made starting points; everything stays editable afterwards.
@@ -37,6 +38,7 @@ export function ModelConnectionsPanel({ cloudProfiles, setCloudProfiles, localPr
   const activeKeyRef = useRef(selectedKey);
   activeKeyRef.current = selectedKey;
   const selected = all.find((item) => item.key === selectedKey) || null;
+  const formatThumb = useSlidingThumb(`${selectedKey}:${selected?.format || ""}`);
   const resetFeedback = () => { setStatus({ tone: "", text: "" }); setModelFilter(""); };
   const update = (patch) => {
     if (!selected) return;
@@ -187,7 +189,7 @@ export function ModelConnectionsPanel({ cloudProfiles, setCloudProfiles, localPr
             )}
             {selected.kind === "cloud" && (
               <div className="mc-field wide"><span>{tr("接口格式", "API format")}</span>
-                <div className="mc-seg" role="radiogroup">{FORMATS.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={selected.format === value} className={selected.format === value ? "selected" : ""} onClick={() => update({ format: value, ...(value === "gemini" && !selected.endpoint ? { endpoint: GEMINI } : {}) })}>{label}</button>)}</div>
+                <div ref={formatThumb.containerRef} className="mc-seg has-slide-thumb" role="radiogroup"><span className="wf-slide-thumb" style={formatThumb.thumbStyle} aria-hidden="true" />{FORMATS.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={selected.format === value} className={selected.format === value ? "selected" : ""} onClick={() => update({ format: value, ...(value === "gemini" && !selected.endpoint ? { endpoint: GEMINI } : {}) })}>{label}</button>)}</div>
               </div>
             )}
             <label className="wide"><span>{selected.kind === "local" ? tr("服务地址", "Server URL") : tr("接口地址", "Endpoint")}</span><input type="url" value={selected.endpoint} onChange={(event) => update({ endpoint: event.target.value })} placeholder="https://…" autoCorrect="off" autoCapitalize="none" spellCheck={false} /></label>

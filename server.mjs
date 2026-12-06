@@ -7,8 +7,9 @@ import { listPiSessions, readPiSession, piUsage, findPiSessionFile, piModelCatal
 import { approvalPreview, diffStat } from './src/agents/approval-preview.mjs';
 import { probeModelConnection } from './src/agents/model-probe.mjs';
 import { comfyRoutes } from './src/plugins/comfyui/comfy-proxy.mjs';
+import { createAiControlRoutes } from './src/plugins/ai-control/mcp-setup.mjs';
+import { vaultRoutes } from './src/plugins/vault-bridge/vault-server.mjs';
 import { createPluginGate } from './src/plugins/server-gate.mjs';
-const plugins = createPluginGate({ comfyui: comfyRoutes });
 import { takeSnapshot, diffSnapshot, fileDiff, rollbackFiles, removeSnapshot, copyWorkspace, applyChanges } from './src/agents/snapshot.mjs';
 import http from 'node:http';
 import {canvasStorage} from './canvas-storage.mjs';
@@ -24,22 +25,39 @@ import { mkdtemp, writeFile, readFile, readdir, mkdir, unlink, rm, stat, copyFil
 const PUBLIC_WEB = process.env.WENDAFLOW_PUBLIC === '1';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.WONDERFUL_PORT || 4318);
+const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_ROOT = process.env.WONDERFUL_DATA_DIR || process.cwd();
 const CANVAS_DIR = path.join(DATA_ROOT, 'data', 'canvases');
 const canvasFiles = canvasStorage(DATA_ROOT);
-// External agents (MCP, CLI) edit canvases through this; off on public deployments.
-const agentApi = agentApiEnabled({ publicWeb: PUBLIC_WEB }) ? createAgentApi({ canvasDir: CANVAS_DIR, save: (payload) => canvasFiles.save(payload) }) : null;
 // Where an action runs when its card names no folder. Kept on the server, so it holds in every browser.
 const AGENT_CONFIG_FILE = path.join(DATA_ROOT, 'agents-config.json');
 let defaultWorkspace = '';
+let externalAiControlAllowed = true;
 // "Always allow" rules per working folder; the file also holds the default folder.
 const allowRules = new Map();
 try {
   const stored = JSON.parse(await readFile(AGENT_CONFIG_FILE, 'utf8'));
   defaultWorkspace = String(stored.defaultWorkspace || '');
+  if (typeof stored.externalAiControlAllowed === 'boolean') externalAiControlAllowed = stored.externalAiControlAllowed;
   for (const [folder, rules] of Object.entries(stored.allowRules || {})) if (Array.isArray(rules) && rules.length) allowRules.set(folder, rules);
 } catch {}
-const saveAgentConfig = () => writeFile(AGENT_CONFIG_FILE, `${JSON.stringify({ defaultWorkspace, allowRules: Object.fromEntries(allowRules) }, null, 2)}\n`, 'utf8');
+const saveAgentConfig = () => writeFile(AGENT_CONFIG_FILE, `${JSON.stringify({ defaultWorkspace, externalAiControlAllowed, allowRules: Object.fromEntries(allowRules) }, null, 2)}\n`, 'utf8');
+// External agents (MCP, CLI) edit canvases through this; off on public deployments.
+const agentApi = agentApiEnabled({ publicWeb: PUBLIC_WEB })
+  ? createAgentApi({ canvasDir: CANVAS_DIR, save: (payload) => canvasFiles.save(payload), isExternalAllowed: () => externalAiControlAllowed })
+  : null;
+const aiControlRoutes = createAiControlRoutes({
+  agentApi,
+  rootDir: APP_ROOT,
+  host: HOST,
+  port: PORT,
+  getExternalAllowed: () => externalAiControlAllowed,
+  setExternalAllowed: (allowed) => {
+    externalAiControlAllowed = allowed !== false;
+    void saveAgentConfig().catch(() => {});
+  },
+});
+const plugins = createPluginGate({ comfyui: comfyRoutes, 'ai-control': aiControlRoutes, 'vault-bridge': vaultRoutes });
 const DSH_BIN = process.env.DSH_CLI || path.join(os.homedir(), 'Documents', 'Codex', '2026-08-21', 'new-chat', 'work', 'deepseek-harness', 'apps', 'cli', 'lib', 'bin.js');
 const agentJobs = new Map();
 // The desktop app loads its UI from file://, while the browser build uses Vite.
@@ -159,9 +177,34 @@ function emitAgentTerminalEvents(text, hooks = {}) {
   for (const line of String(text || '').split(/\r?\n/).filter(Boolean)) {
     try {
       const event = JSON.parse(line);
+      // Antigravity (`agy --output-format stream-json`) NDJSON frames.
+      if (event.event === 'init') {
+        hooks.onEvent?.('status', 'Antigravity 已就绪');
+        continue;
+      }
+      if (event.event === 'step_update' && event.step_update) {
+        const step = event.step_update;
+        const st = String(step.step_type || '');
+        if (st === 'user_input') continue;
+        if (st === 'agent_response') {
+          if (step.text_delta) hooks.onEvent?.('message', String(step.text_delta));
+        } else if (/think|reason/i.test(st)) {
+          const t = eventText(step.text_delta || step.thinking || step);
+          if (t) hooks.onEvent?.('thinking', t);
+        } else if (/write|edit|replace|file/i.test(st)) {
+          hooks.onEvent?.('file', eventText(step.path || step.file_path || step.text_delta || st));
+        } else {
+          hooks.onEvent?.('command', eventText(step.command || step.tool || step.text_delta || st));
+        }
+        continue;
+      }
+      if (event.event === 'result' && event.result) {
+        if (event.result.response) hooks.onEvent?.('message', String(event.result.response));
+        continue;
+      }
       const item = event.item || event;
       const type = item.type || event.type || '';
-      if (type === 'reasoning' || type === 'reasoning_summary') {
+      if (type === 'reasoning' || type === 'reasoning_summary' || type === 'thinking') {
         hooks.onEvent?.('thinking', eventText(item) || '正在分析下一步');
       } else if (type === 'command_execution' || type === 'command') {
         const command = eventText(item.command || item.cmd || item.text) || '运行命令';
@@ -172,8 +215,13 @@ function emitAgentTerminalEvents(text, hooks = {}) {
       } else if (type === 'agent_message') {
         hooks.onEvent?.('message', eventText(item) || eventText(event.text) || '正在生成说明');
       } else if (event.type === 'system') {
-        const label = event.subtype === 'init' ? 'Claude Code 已就绪' : event.subtype === 'status' ? 'Claude Code 状态已更新' : eventText(event) || 'Claude Code 系统事件';
+        const label = event.subtype === 'init' ? '执行代理已就绪' : event.subtype === 'status' ? '执行代理状态已更新' : eventText(event) || '执行代理系统事件';
         hooks.onEvent?.('status', label);
+      } else if (event.type === 'tool_call') {
+        const toolName = event.tool_call ? Object.keys(event.tool_call)[0] : event.name || 'tool';
+        const payload = event.tool_call?.[toolName]?.args || event.tool_call?.[toolName] || event.args || event;
+        const kind = /write|edit|patch/i.test(toolName) ? 'file' : 'command';
+        hooks.onEvent?.(kind, eventText(payload) || toolName);
       } else if (event.type === 'assistant' && event.message?.content?.some?.((block) => block?.type === 'tool_use')) {
         for (const block of event.message.content) {
           if (block?.type === 'tool_use') hooks.onEvent?.('command', toolUseText(block));
@@ -830,19 +878,48 @@ async function probeAgent(command, args = ['--version'], via = null) {
     const timer = setTimeout(() => { child.kill('SIGTERM'); }, 6000);
     child.stdout.on('data', (chunk) => { out += chunk; });
     child.on('error', () => { clearTimeout(timer); resolve({ installed: false }); });
-    child.on('close', () => { clearTimeout(timer); resolve({ installed: true, path: command, version: out.trim().split(/\r?\n/)[0]?.slice(0, 80) || '' }); });
+    child.on('close', () => {
+      clearTimeout(timer);
+      const lines = out.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      const versionLine = lines.find((line) => !/^tip:/i.test(line)) || lines[0] || '';
+      resolve({ installed: true, path: command, version: versionLine.slice(0, 80) });
+    });
   });
 }
 
-async function detectAgents(piCommand = '') {
+async function resolveAntigravityCommand(custom = '') {
+  const raw = String(custom || process.env.AGY_CLI || '').trim();
+  if (raw) {
+    if (/[\\/]/.test(raw)) return (await exists(raw)) ? raw : null;
+    return findCommand(process.platform === 'win32' ? [`${raw}.cmd`, `${raw}.exe`, raw] : [raw]);
+  }
+  return findCommand(process.platform === 'win32' ? ['agy.cmd', 'agy.exe', 'agy'] : ['agy']);
+}
+
+async function resolveCursorCommand(custom = '') {
+  const raw = String(custom || process.env.GROK_BUILD_CLI || process.env.CURSOR_AGENT_CLI || '').trim();
+  if (raw) {
+    if (/[\\/]/.test(raw)) return (await exists(raw)) ? raw : null;
+    return findCommand(process.platform === 'win32' ? [`${raw}.cmd`, `${raw}.exe`, raw] : [raw]);
+  }
+  const names = process.platform === 'win32'
+    ? ['grok.cmd', 'grok.exe', 'grok', 'cursor-agent.cmd', 'cursor-agent.exe', 'cursor-agent', 'agent.cmd', 'agent.exe', 'agent']
+    : ['grok', 'cursor-agent', 'agent'];
+  return findCommand(names);
+}
+
+async function detectAgents(commands = '') {
+  const cfg = typeof commands === 'string' ? { pi: commands } : (commands || {});
   const safe = async (fn) => { try { return await fn(); } catch (error) { return { installed: false, error: error.message }; } };
-  const [codex, claude, pi, deepseek] = await Promise.all([
+  const [codex, claude, pi, deepseek, antigravity, cursor] = await Promise.all([
     safe(async () => probeAgent(await findCommand(['codex']))),
     safe(async () => probeAgent(process.env.CLAUDE_CLI || await findCommand(['claude']))),
-    safe(async () => { const pi = await resolveAgentCommand(piCommand, 'pi'); return runsBundledScript(pi) ? probeAgent(BUNDLED_PI_CLI, ['--version'], pi) : probeAgent(pi); }),
+    safe(async () => { const pi = await resolveAgentCommand(cfg.pi || '', 'pi'); return runsBundledScript(pi) ? probeAgent(BUNDLED_PI_CLI, ['--version'], pi) : probeAgent(pi); }),
     safe(async () => probeAgent(await resolveHarnessBin().catch(() => null), ['--version'], process.execPath)),
+    safe(async () => probeAgent(await resolveAntigravityCommand(cfg.antigravity || ''))),
+    safe(async () => probeAgent(await resolveCursorCommand(cfg.cursor || ''))),
   ]);
-  return { codex, claude, pi, deepseek };
+  return { codex, claude, pi, deepseek, antigravity, cursor };
 }
 
 
@@ -980,17 +1057,54 @@ async function runCliAgent(runner, prompt, images = [], files = [], workspace = 
   if (runner === 'pi') return runPiAgent(prompt, images, files, resolvedWorkspace, hooks, options);
   const { tempDir, paths: attachmentPaths } = await materializeAttachments([...images, ...files], resolvedWorkspace);
   const effectivePrompt = attachmentPaths.length ? `${prompt}\n\nWendaflow 已将用户上传的附件保存到以下本地路径。你必须实际打开并读取它们；图片也需要通过这些路径查看：\n${attachmentPaths.map((item) => `- ${item.name}: ${item.path}`).join('\n')}` : prompt;
-  const claudeCommand = process.env.CLAUDE_CLI || await findCommand(process.platform === 'win32' ? ['claude.cmd', 'claude.exe', 'claude'] : ['claude']);
+  const claudeCommand = runner === 'claude' ? (process.env.CLAUDE_CLI || await findCommand(process.platform === 'win32' ? ['claude.cmd', 'claude.exe', 'claude'] : ['claude'])) : null;
+  const agyCommand = runner === 'antigravity' ? await resolveAntigravityCommand(options.command || '') : null;
+  const cursorCommand = runner === 'cursor' ? await resolveCursorCommand(options.command || '') : null;
+  const agyModeArgs = options.permissionMode === 'bypassPermissions'
+    ? ['--dangerously-skip-permissions']
+    : options.permissionMode === 'plan'
+      ? ['--mode', 'plan']
+      : options.permissionMode === 'accept-edits'
+        ? ['--mode', 'accept-edits']
+        : ['--mode', 'auto'];
+  const cursorModeArgs = options.permissionMode === 'plan'
+    ? ['--mode', 'plan']
+    : options.permissionMode === 'ask'
+      ? ['--mode', 'ask']
+      : options.permissionMode === 'force'
+        ? ['--force']
+        : [];
   const definitions = {
     // On Windows the npm CLI is a .cmd shim. Spawning the bare name with a
     // shell gives inconsistent quoting and often fails only from Electron.
-    claude: { command: claudeCommand, args: ['-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', ...(options.maxTurns ? ['--max-turns', String(options.maxTurns)] : []), ...(options.model ? ['--model', String(options.model)] : []), ...(options.permissionMode && options.permissionMode !== 'default' ? ['--permission-mode', String(options.permissionMode)] : [])], stdin: true, shell: process.platform === 'win32' },
+    claude: {
+      command: claudeCommand,
+      missingMessage: '找不到 Claude Code CLI。请安装 Claude Code，或设置环境变量 CLAUDE_CLI 为可执行文件路径。',
+      args: ['-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', ...(options.maxTurns ? ['--max-turns', String(options.maxTurns)] : []), ...(options.model ? ['--model', String(options.model)] : []), ...(options.permissionMode && options.permissionMode !== 'default' ? ['--permission-mode', String(options.permissionMode)] : [])],
+      stdin: true,
+      shell: process.platform === 'win32',
+    },
+    antigravity: {
+      command: agyCommand,
+      missingMessage: '找不到 Antigravity CLI（agy）。请先安装 agy，或在 设置 → 行动模式 → 其他执行器 中指定可执行文件路径。',
+      args: ['--output-format', 'stream-json', ...agyModeArgs, ...(options.model ? ['--model', String(options.model)] : []), ...(options.effort ? ['--effort', String(options.effort)] : []), ...(options.sandbox ? ['--sandbox'] : []), '--print', effectivePrompt],
+      stdin: false,
+      shell: false,
+    },
+    cursor: {
+      command: cursorCommand,
+      missingMessage: '找不到 Grok Build (Cursor) CLI（grok / cursor-agent / agent）。请先安装，或在 设置 → 行动模式 → 其他执行器 中指定可执行文件路径。',
+      args: ['-p', '--output-format', 'stream-json', '--stream-partial-output', ...cursorModeArgs, ...(options.model ? ['--model', String(options.model)] : []), effectivePrompt],
+      stdin: false,
+      shell: false,
+      env: options.apiKey ? { CURSOR_API_KEY: String(options.apiKey) } : undefined,
+    },
   };
   const definition = definitions[runner];
   if (!definition) throw new Error('不支持的行动执行器');
-  if (!definition.command) throw new Error('找不到 Claude Code CLI。请安装 Claude Code，或设置环境变量 CLAUDE_CLI 为可执行文件路径。');
+  if (!definition.command) throw new Error(definition.missingMessage || `找不到 ${runner} CLI`);
   try { return await new Promise((resolve, reject) => {
-    const child = spawn(definition.command, definition.args, { cwd: resolvedWorkspace, windowsHide: true, shell: definition.shell ?? process.platform === 'win32', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, FORCE_COLOR: '0' } });
+    const child = spawn(definition.command, definition.args, { cwd: resolvedWorkspace, windowsHide: true, shell: definition.shell ?? process.platform === 'win32', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(definition.env || {}), FORCE_COLOR: '0', NO_COLOR: '1' } });
     hooks.onChild?.(child);
     let stdout = '', stderr = '';
     if (definition.stdin) child.stdin.end(effectivePrompt); else child.stdin.end();
@@ -1001,18 +1115,32 @@ async function runCliAgent(runner, prompt, images = [], files = [], workspace = 
     child.on('close', (code) => {
       decoder.flush();
       if (code === 0) {
-        const messages = stdout.split(/\r?\n/).filter(Boolean).flatMap((line) => {
+        let streamedText = '';
+        const messages = [];
+        for (const line of stdout.split(/\r?\n/).filter(Boolean)) {
           try {
             const event = JSON.parse(line);
-            const text = event.result || event.message?.content?.map?.(harnessText).join('\n') || event.message?.text || event.text || '';
-            return text ? [String(text)] : [];
-          } catch { return []; }
-        });
-        resolve({ output: messages.at(-1) || stdout.trim() || `${runner} 已完成任务。`, terminal: [stdout, stderr].filter(Boolean).join('\n').slice(-80_000) });
+            if (event.event === 'result' && event.result?.response) {
+              messages.push(String(event.result.response));
+              continue;
+            }
+            if (event.event === 'step_update' && event.step_update?.step_type === 'agent_response' && event.step_update.text_delta) {
+              streamedText += String(event.step_update.text_delta);
+              continue;
+            }
+            const text = typeof event.result === 'string'
+              ? event.result
+              : event.result?.response || event.message?.content?.map?.(harnessText).join('\n') || event.message?.text || event.text || '';
+            if (text) messages.push(String(text));
+          } catch {}
+        }
+        resolve({ output: messages.at(-1) || streamedText.trim() || stdout.trim() || `${runner} 已完成任务。`, terminal: [stdout, stderr].filter(Boolean).join('\n').slice(-80_000) });
       }
       else {
         const transcript = [stdout, stderr].filter(Boolean).join('\n');
-        if (/not logged in|please run\s+\/login/i.test(transcript)) reject(new Error('Claude Code 尚未登录。请先在 PowerShell 运行 claude，并在 Claude Code 中执行 /login 完成授权；随后回到 Wendaflow 重试。'));
+        if (runner === 'claude' && /not logged in|please run\s+\/login/i.test(transcript)) reject(new Error('Claude Code 尚未登录。请先在终端运行 claude，并在 Claude Code 中执行 /login 完成授权；随后回到 Wendaflow 重试。'));
+        else if (runner === 'cursor' && /authentication required|agent login|CURSOR_API_KEY|not logged in/i.test(transcript)) reject(new Error('Grok Build (Cursor) 尚未登录。请先在终端运行 agent login（或 grok login）完成登录，或在 设置 → 行动模式 中填写 API 密钥。'));
+        else if (runner === 'antigravity' && /not logged in|unauthorized|authentication|sign in/i.test(transcript)) reject(new Error('Antigravity CLI 尚未登录。请先在终端运行 agy 完成登录后重试。'));
         else reject(new Error(stderr.trim() || `${definition.command} 退出码 ${code}`));
       }
     });
@@ -1384,7 +1512,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'POST' && req.url === '/agents/detect') {
-    try { const { pi = '' } = await readJson(req); reply(res, 200, await detectAgents(pi)); } catch (error) { reply(res, 400, { error: error.message }); }
+    try { const body = await readJson(req); reply(res, 200, await detectAgents(body)); } catch (error) { reply(res, 400, { error: error.message }); }
     return;
   }
   if (req.method === 'POST' && req.url === '/resolve-directory') {

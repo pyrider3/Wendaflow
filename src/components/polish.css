@@ -412,7 +412,8 @@
 :root .app-shell .composer .shortcut { display: none; }
 /* popovers for the conversation chips + shared bits */
 :root .app-shell .composer .chip-pop.pop-chat-effort { --w: 300px; }
-:root .app-shell .composer .chip-pop.pop-runner { --w: 230px; }
+:root .app-shell .composer .chip-pop.pop-runner { --w: 256px; }
+:root .app-shell .composer .chip-pop.pop-runner .model-list-scroll { max-height: 360px; }
 :root .app-shell .composer .pop-link { display: block; width: calc(100% - 8px); margin: 4px; padding: 9px 10px; border: 0; border-top: 1px solid var(--sx-line); border-radius: 0 0 11px 11px; background: transparent; color: var(--sx-muted); font-size: 13px; text-align: left; cursor: pointer; }
 :root .app-shell .composer .pop-link:hover { color: var(--sx-text); }
 :root .app-shell .composer .pop-switch { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; cursor: pointer; }

@@ -56,11 +56,165 @@ export function CanvasContextMenus({ ctx }) {
     toggleCollapse,
     enterMobileSelectMode,
     startNewAtPoint,
+    copyCanvasLink,
+    copyCanvasNameLink,
+    fitView,
+    autoLayout,
+    openChatMode,
+    canvases,
+    setEditingCanvasId,
+    duplicateBrowserCanvas,
+    closeCanvas,
+    switchCanvas,
+    createCanvas,
+    openSearch,
+    openSettings,
+    notify,
   } = ctx;
 
   if (!contextMenu) return null;
 
-  const openKey = `${contextMenu.kind}:${contextMenu.nodeId || contextMenu.sourceId || contextMenu.childId || ""}:${contextMenu.x}:${contextMenu.y}:${contextMenu.openedAt || 0}`;
+  const openKey = `${contextMenu.kind}:${contextMenu.nodeId || contextMenu.canvasId || contextMenu.sourceId || contextMenu.childId || ""}:${contextMenu.x}:${contextMenu.y}:${contextMenu.openedAt || 0}`;
+
+  if (contextMenu.kind === "selection") {
+    return (
+      <ContextMenu
+        x={contextMenu.x}
+        y={contextMenu.y}
+        openKey={openKey}
+        ariaLabel={tr("文本操作", "Text actions")}
+        sections={[
+          [
+            {
+              id: "sel-copy",
+              icon: "copy",
+              label: tr("复制选中内容", "Copy selection"),
+              shortcut: "Ctrl+C",
+              onSelect: () => {
+                navigator.clipboard?.writeText?.(contextMenu.text || "").then(
+                  () => notify?.(tr("已复制", "Copied")),
+                  () => {},
+                );
+              },
+            },
+          ],
+        ]}
+        onClose={closeMenu}
+      />
+    );
+  }
+
+  if (contextMenu.kind === "chrome") {
+    const label = say || tr;
+    return (
+      <ContextMenu
+        x={contextMenu.x}
+        y={contextMenu.y}
+        openKey={openKey}
+        ariaLabel="Wendaflow"
+        sections={[
+          [
+            createCanvas && {
+              id: "chrome-new-canvas",
+              icon: "plus",
+              label: label("新建画布", "New canvas"),
+              onSelect: () => createCanvas(),
+            },
+            {
+              id: "chrome-new-node",
+              icon: "branch",
+              label: label("新建卡片", "New card"),
+              onSelect: () => startNewAtPoint?.(null),
+            },
+          ],
+          [
+            openSearch && {
+              id: "chrome-search",
+              icon: "search",
+              label: tr("跨画布搜索", "Global search"),
+              shortcut: "Ctrl+K",
+              onSelect: () => openSearch(),
+            },
+            openChatMode && {
+              id: "chrome-chat",
+              icon: "chat",
+              label: tr("切换传统对话模式", "Switch to chat mode"),
+              shortcut: "Shift+T",
+              onSelect: () => openChatMode(),
+            },
+            openSettings && {
+              id: "chrome-settings",
+              icon: "settings",
+              label: tr("设置", "Settings"),
+              onSelect: () => openSettings(),
+            },
+          ],
+        ]}
+        onClose={closeMenu}
+      />
+    );
+  }
+
+  if (contextMenu.kind === "tab") {
+    const tab = (canvases || []).find((c) => c.id === contextMenu.canvasId);
+    if (!tab) return null;
+    return (
+      <ContextMenu
+        x={contextMenu.x}
+        y={contextMenu.y}
+        openKey={openKey}
+        ariaLabel={tab.name || tr("未命名画布", "Untitled canvas")}
+        header={{
+          badgeTone: "group",
+          title: tab.name || tr("未命名画布", "Untitled canvas"),
+          pill: tr("画布", "Canvas"),
+        }}
+        sections={[
+          [
+            {
+              id: "tab-rename",
+              icon: "edit",
+              label: tr("重命名画布", "Rename canvas"),
+              onSelect: () => {
+                void switchCanvas?.(tab.id);
+                window.setTimeout(() => setEditingCanvasId?.(tab.id), 40);
+              },
+            },
+            copyCanvasNameLink && {
+              id: "tab-copy-link",
+              icon: "link",
+              label: tr("复制画布链接", "Copy canvas link"),
+              onSelect: () => copyCanvasNameLink(tab.name),
+            },
+            duplicateBrowserCanvas && {
+              id: "tab-duplicate",
+              icon: "copy",
+              label: tr("创建画布副本", "Duplicate canvas"),
+              onSelect: () => { void duplicateBrowserCanvas(tab.id); },
+            },
+            openChatMode && {
+              id: "tab-chat-mode",
+              icon: "chat",
+              label: tr("在对话模式打开", "Open in chat mode"),
+              onSelect: () => {
+                void Promise.resolve(switchCanvas?.(tab.id)).then(() => openChatMode());
+              },
+            },
+          ],
+          [
+            closeCanvas && {
+              id: "tab-close",
+              icon: "trash",
+              label: tr("关闭标签", "Close tab"),
+              danger: true,
+              onSelect: () => { void closeCanvas(tab.id); },
+            },
+          ],
+        ]}
+        onClose={closeMenu}
+      />
+    );
+  }
 
   if (contextMenu.kind === "canvas") {
     const label = say || tr;
@@ -73,12 +227,6 @@ export function CanvasContextMenus({ ctx }) {
         sections={[
           [
             {
-              id: "canvas-marquee",
-              icon: "marquee",
-              label: label("框选卡片", "Box select"),
-              onSelect: () => enterMobileSelectMode?.(),
-            },
-            {
               id: "canvas-new-node",
               icon: "plus",
               label: label("新建卡片", "New card"),
@@ -88,7 +236,36 @@ export function CanvasContextMenus({ ctx }) {
               id: "canvas-new-group",
               icon: "group",
               label: tr("新建分组框", "New group frame"),
+              shortcut: "Ctrl+G",
               onSelect: () => createGroupFrame({ point: contextMenu.point }),
+            },
+            {
+              id: "canvas-marquee",
+              icon: "marquee",
+              label: label("框选卡片", "Box select"),
+              onSelect: () => enterMobileSelectMode?.(),
+            },
+          ],
+          [
+            fitView && {
+              id: "canvas-fit",
+              icon: "fit",
+              label: tr("全览画布", "Fit canvas"),
+              shortcut: "F",
+              onSelect: () => fitView(),
+            },
+            autoLayout && {
+              id: "canvas-arrange",
+              icon: "subtree",
+              label: tr("自动整理布局", "Auto-arrange"),
+              onSelect: () => autoLayout(),
+            },
+            openChatMode && {
+              id: "canvas-chat-mode",
+              icon: "chat",
+              label: tr("切换传统对话模式", "Switch to traditional chat mode"),
+              shortcut: "⇧T",
+              onSelect: () => openChatMode(),
             },
           ],
         ]}
@@ -553,6 +730,12 @@ export function CanvasContextMenus({ ctx }) {
               }
               void copySelectedNodes(new Set([menuNode.id]));
             },
+          },
+          copyCanvasLink && {
+            id: "node-copy-link",
+            icon: "link",
+            label: tr("复制画布链接", "Copy canvas link"),
+            onSelect: () => copyCanvasLink(menuNode),
           },
         ],
         [

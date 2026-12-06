@@ -1,0 +1,181 @@
+/* AI Debate & Synthesis Arena plugin settings & status styles */
+.dbt-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.dbt-preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 0.5px solid var(--sx-line-strong, rgba(128, 128, 128, 0.25));
+  background: var(--sx-sunken, rgba(0, 0, 0, 0.03));
+  color: var(--sx-text, inherit);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.dbt-preset-card:hover {
+  border-color: color-mix(in srgb, var(--sx-accent, #1b7556) 50%, transparent);
+}
+
+.dbt-preset-card.active {
+  border-color: var(--sx-accent, #1b7556);
+  background: color-mix(in srgb, var(--sx-accent, #1b7556) 11%, transparent);
+}
+
+.dbt-preset-card strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dbt-preset-card small {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--sx-muted, #76837c);
+}
+
+.dbt-models-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dbt-model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 0.5px solid var(--sx-line-strong, rgba(128, 128, 128, 0.28));
+  background: var(--sx-sunken, rgba(0, 0, 0, 0.03));
+  color: var(--sx-text, inherit);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.dbt-model-chip:hover {
+  border-color: color-mix(in srgb, var(--sx-accent, #1b7556) 50%, transparent);
+}
+
+.dbt-model-chip.selected {
+  border-color: var(--sx-accent, #1b7556);
+  background: color-mix(in srgb, var(--sx-accent, #1b7556) 14%, transparent);
+  color: var(--sx-accent, #1b7556);
+  font-weight: 560;
+}
+
+.dbt-roles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dbt-role-editor {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr) 92px auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 0.5px solid var(--sx-line, rgba(128, 128, 128, 0.2));
+  background: var(--sx-sunken, rgba(0, 0, 0, 0.03));
+}
+
+.dbt-role-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.dbt-role-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--sx-sunken, rgba(0, 0, 0, 0.04));
+  border: 0.5px solid var(--sx-line, rgba(128, 128, 128, 0.2));
+  color: var(--sx-text, inherit);
+}
+
+.dbt-role-pill em {
+  font-style: normal;
+  color: var(--sx-muted, #76837c);
+  font-size: 10.5px;
+}
+
+@media (max-width: 680px) {
+  .dbt-role-editor {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Inline Debate quick controls inside composer bottom row */
+.dbt-composer-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dbt-inline-select {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--sx-line-strong, rgba(128, 128, 128, 0.28));
+  border-radius: 999px;
+  background: var(--sx-sunken, rgba(0, 0, 0, 0.04));
+  color: var(--sx-text, inherit);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 540;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.dbt-inline-select:hover,
+.dbt-inline-select:focus {
+  border-color: var(--sx-accent, #1b7556);
+}
+
+.dbt-inline-pill {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--sx-line-strong, rgba(128, 128, 128, 0.28));
+  border-radius: 999px;
+  background: var(--sx-sunken, rgba(0, 0, 0, 0.04));
+  color: var(--sx-muted, #76837c);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 540;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+
+.dbt-inline-pill:hover {
+  border-color: var(--sx-accent, #1b7556);
+  color: var(--sx-text, inherit);
+}
+
+.dbt-inline-pill:active {
+  transform: scale(0.96);
+}
+
+.dbt-inline-pill.active {
+  border-color: color-mix(in srgb, var(--sx-accent, #1b7556) 45%, transparent);
+  background: var(--sx-accent-soft, rgba(27, 117, 86, 0.14));
+  color: var(--sx-accent, #1b7556);
+  font-weight: 600;
+}

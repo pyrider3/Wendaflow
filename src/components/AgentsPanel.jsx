@@ -5,16 +5,20 @@ import { Button, Field, Fields, Group, Input, Page, Row, Select, Status, Switch 
 import { PiAccountPanel } from "./PiAccountPanel.jsx";
 import { PiResourcesPanel } from "./PiResourcesPanel.jsx";
 import { PiModelOptions, PiThinkingOptions, parsePiSelection, piSelectionValue } from "./PiOptions.jsx";
+import { useSlidingThumb } from "./useSlidingThumb.js";
 
 export function AgentsPanel({ enabled, onToggle, settings, onSettingChange, detection, onRedetect, piInfo, piLevels, piResources, onReloadPi, systemNotifications, onSystemNotificationsChange, workspaceConfig, onSaveWorkspace, onPickWorkspace, tr }) {
   const hints = {
     pi: tr("随 Wendaflow 一起安装，直接使用 设置 → 模型连接 里的模型。也可以填写路径，改用你自己装的 Pi。", "Installed with Wendaflow and uses the models from Settings → Model connections. Enter a path to use your own Pi install instead."),
+    antigravity: tr("Google Antigravity 命令行（agy），支持 Gemini / Claude 等模型与计划/自动编辑模式。", "Google Antigravity CLI (agy) with Gemini/Claude models, effort levels, and plan/auto modes."),
+    cursor: tr("Grok Build / Cursor 命令行（自动检测 grok / cursor-agent / agent），支持多模型与自主编码。", "Grok Build / Cursor CLI (auto-detects grok, cursor-agent, or agent) for multi-model agentic coding."),
     codex: tr("OpenAI 的 Codex 命令行。", "OpenAI's Codex command line."),
     claude: tr("Anthropic 的 Claude Code 命令行。", "Anthropic's Claude Code command line."),
     deepseek: tr("DeepSeek Harness，需要 DeepSeek API 密钥。", "DeepSeek Harness; needs a DeepSeek API key."),
   };
   const set = (id) => (patch) => onSettingChange(id, patch);
   const [tab, setTab] = useState("pi");
+  const tabsThumb = useSlidingThumb(tab);
   const [folderDraft, setFolderDraft] = useState("");
   const [folderError, setFolderError] = useState("");
   const applyFolder = async (value) => {
@@ -80,6 +84,57 @@ export function AgentsPanel({ enabled, onToggle, settings, onSettingChange, dete
         </Fields>
       );
     },
+    antigravity: (o, update) => (
+      <Fields>
+        <Field label={tr("命令或完整路径", "Command or full path")} span>
+          <Input value={o.command || ""} onChange={(e) => update({ command: e.target.value })} onBlur={onRedetect} placeholder={tr("留空则自动查找 agy", "Leave empty to auto-detect agy")} spellCheck={false} />
+        </Field>
+        <Field label={tr("模型", "Model")}>
+          <Input value={o.model || ""} onChange={(e) => update({ model: e.target.value })} placeholder={tr("使用默认模型", "Use default model")} spellCheck={false} />
+        </Field>
+        <Field label={tr("推理强度", "Reasoning effort")}>
+          <Select value={o.effort || "high"} onChange={(e) => update({ effort: e.target.value })}>
+            <option value="low">{tr("低", "Low")}</option>
+            <option value="medium">{tr("中", "Medium")}</option>
+            <option value="high">{tr("高", "High")}</option>
+            <option value="xhigh">{tr("极高", "XHigh")}</option>
+            <option value="max">{tr("最高", "Max")}</option>
+          </Select>
+        </Field>
+        <Field label={tr("执行模式", "Execution mode")}>
+          <Select value={o.permissionMode || "auto"} onChange={(e) => update({ permissionMode: e.target.value })}>
+            <option value="auto">{tr("自动", "Auto")}</option>
+            <option value="accept-edits">{tr("自动接受编辑", "Accept edits")}</option>
+            <option value="plan">{tr("规划（只读）", "Plan (read-only)")}</option>
+            <option value="bypassPermissions">{tr("完全访问（跳过审批）", "Full access (skip approvals)")}</option>
+          </Select>
+        </Field>
+        <Field label={tr("沙箱隔离", "Sandbox")} span>
+          <Switch checked={!!o.sandbox} onChange={(value) => update({ sandbox: value })} label={tr("沙箱隔离", "Sandbox")} onLabel={tr("限制终端权限", "Terminal sandbox enabled")} offLabel={tr("已关闭", "Off")} />
+        </Field>
+      </Fields>
+    ),
+    cursor: (o, update) => (
+      <Fields>
+        <Field label={tr("命令或完整路径", "Command or full path")} span>
+          <Input value={o.command || ""} onChange={(e) => update({ command: e.target.value })} onBlur={onRedetect} placeholder={tr("留空则自动查找 grok / cursor-agent / agent", "Leave empty to auto-detect grok / cursor-agent / agent")} spellCheck={false} />
+        </Field>
+        <Field label={tr("模型", "Model")}>
+          <Input value={o.model || ""} onChange={(e) => update({ model: e.target.value })} placeholder={tr("使用默认模型（如 grok-4.7）", "Use default model (e.g. grok-4.7)")} spellCheck={false} />
+        </Field>
+        <Field label={tr("执行模式", "Execution mode")}>
+          <Select value={o.permissionMode || "default"} onChange={(e) => update({ permissionMode: e.target.value })}>
+            <option value="default">{tr("默认（完整工具）", "Default (full tools)")}</option>
+            <option value="plan">{tr("规划（只读）", "Plan (read-only)")}</option>
+            <option value="ask">{tr("问答（只读）", "Ask (read-only)")}</option>
+            <option value="force">{tr("强制允许命令", "Force allow commands")}</option>
+          </Select>
+        </Field>
+        <Field label={tr("API 密钥（可选）", "API key (optional)")} span>
+          <Input type="password" value={o.apiKey || ""} onChange={(e) => update({ apiKey: e.target.value })} placeholder={tr("已通过终端登录则留空", "Leave empty if already logged in via CLI")} spellCheck={false} />
+        </Field>
+      </Fields>
+    ),
     codex: (o, update) => (
       <Fields>
         <Field label={tr("模型", "Model")}>
@@ -149,7 +204,8 @@ export function AgentsPanel({ enabled, onToggle, settings, onSettingChange, dete
           <span><b>{piResources?.mcp?.filter((item) => item.enabled !== false).length ?? "–"}</b>MCP</span>
         </div>
       </section>
-      <nav className="ag-tabs" role="tablist">
+      <nav ref={tabsThumb.containerRef} className="ag-tabs has-slide-thumb" role="tablist">
+        <span className="wf-slide-thumb" style={tabsThumb.thumbStyle} aria-hidden="true" />
         {[["pi", tr("Pi 设置", "Pi settings")], ["account", tr("账号与用量", "Account and usage")], ["extensions", tr("扩展与技能", "Extensions and skills")], ["workspace", tr("目录与审批", "Folders and approvals")], ["others", tr("其他执行器", "Other agents")]].map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "selected" : ""} onClick={() => setTab(key)}>{label}</button>
         ))}

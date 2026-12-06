@@ -8,6 +8,9 @@ export const PLUGIN_STORAGE_KEY = 'wendaflow-plugins-v1';
 
 export const PLUGINS = [
   { id: 'comfyui', localOnly: true },
+  { id: 'ai-control', localOnly: false },
+  { id: 'debate', localOnly: false },
+  { id: 'vault-bridge', localOnly: true },
 ];
 
 export function readPluginState(storage = globalThis.localStorage) {

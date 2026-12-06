@@ -14,6 +14,7 @@ import {
 } from '../canvas/library.mjs';
 import './canvas-workspace.css';
 import { CanvasPicker } from './CanvasPicker.jsx';
+import { ContextMenu } from './ContextMenu.jsx';
 
 const EXPANDED_FOLDERS_KEY = 'wendaflow-expanded-folders-v1';
 
@@ -337,6 +338,7 @@ function CanvasManager({
   const [draggingFromFolder, setDraggingFromFolder] = useState(false);
   const [listScrolled, setListScrolled] = useState(false);
   const [actionMenu, setActionMenu] = useState(null);
+  const [surfaceMenu, setSurfaceMenu] = useState(null);
   const [menuPos, setMenuPos] = useState(null);
   const dialog = useRef(null);
   const filters = useRef(null);
@@ -482,14 +484,17 @@ function CanvasManager({
     const pad = 10;
     const width = panel.width || 210;
     const height = panel.height || 180;
-    const left = Math.max(pad, Math.min(anchorRect.right - width, vw - width - pad));
+    const left = actionMenu.fromPointer
+      ? Math.max(pad, Math.min(anchorRect.left, vw - width - pad))
+      : Math.max(pad, Math.min(anchorRect.right - width, vw - width - pad));
     let top;
-    if (anchorRect.bottom + 6 + height <= vh - pad) {
-      top = anchorRect.bottom + 6;
-    } else if (anchorRect.top - 6 - height >= pad) {
-      top = anchorRect.top - 6 - height;
+    const offset = actionMenu.fromPointer ? 2 : 6;
+    if (anchorRect.bottom + offset + height <= vh - pad) {
+      top = anchorRect.bottom + offset;
+    } else if (anchorRect.top - offset - height >= pad) {
+      top = anchorRect.top - offset - height;
     } else {
-      top = Math.max(pad, Math.min(anchorRect.bottom + 6, vh - height - pad));
+      top = Math.max(pad, Math.min(anchorRect.bottom + offset, vh - height - pad));
     }
     setMenuPos({ left, top, maxHeight: Math.max(120, vh - pad * 2) });
   }, [actionMenu, groups.length]);
@@ -698,7 +703,8 @@ function CanvasManager({
   const toggleActionMenu = (event, kind, id) => {
     event.preventDefault();
     event.stopPropagation();
-    if (actionMenu?.kind === kind && actionMenu?.id === id) {
+    setSurfaceMenu(null);
+    if (actionMenu?.kind === kind && actionMenu?.id === id && !actionMenu.fromPointer) {
       setActionMenu(null);
       return;
     }
@@ -707,7 +713,22 @@ function CanvasManager({
     setActionMenu({
       kind,
       id,
+      fromPointer: false,
       anchorRect: { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height },
+    });
+  };
+
+  const openContextActionMenu = (event, kind, id) => {
+    if (event.shiftKey || event.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setSurfaceMenu(null);
+    setMenuPos(null);
+    setActionMenu({
+      kind,
+      id,
+      fromPointer: true,
+      anchorRect: { top: event.clientY, bottom: event.clientY, left: event.clientX, right: event.clientX, width: 0, height: 0 },
     });
   };
 
@@ -745,6 +766,7 @@ function CanvasManager({
         data-canvas-id={c.id}
         className={`workspace-card ${inFolderTree ? 'is-in-folder' : ''} ${selection.has(c.id) ? 'is-selected' : ''} ${activeId === c.id && !trash ? 'is-current' : ''}`}
         key={c.id}
+        onContextMenu={(e) => openContextActionMenu(e, 'canvas', c.id)}
         onClick={(e) => {
           if (editing === c.id || e.target.closest('button,a,input,select,summary,details,form,label')) return;
           activate(c, e);
@@ -928,6 +950,7 @@ function CanvasManager({
           data-expanded={isExpanded ? 'true' : 'false'}
           className={`workspace-folder-card ${isExpanded ? 'is-expanded' : ''} ${isDropHere ? 'is-drop-target' : ''}`}
           draggable={editing !== folderEditKey}
+          onContextMenu={(e) => openContextActionMenu(e, 'folder', folder.id)}
           onDragStart={(e) => {
             e.stopPropagation();
             e.dataTransfer.setData('application/x-wendaflow-folder', folder.id);
@@ -1068,11 +1091,20 @@ function CanvasManager({
         role="dialog"
         aria-modal="true"
         aria-label={say('管理画布', 'Manage canvases')}
+        onContextMenu={(e) => {
+          if (e.defaultPrevented || e.shiftKey) return;
+          if (e.target?.closest?.('input, textarea, [contenteditable="true"], a[href]')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setActionMenu(null);
+          setSurfaceMenu({ x: e.clientX, y: e.clientY, openedAt: Date.now() });
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
-            if (editing) setEditing(null);
+            if (surfaceMenu) setSurfaceMenu(null);
+            else if (editing) setEditing(null);
             else if (detail) setDetail(null);
             else if (selection.size) setSelection(new Set());
             else if (query) setQuery('');
@@ -1447,6 +1479,7 @@ function CanvasManager({
                 : { left: `${actionMenu.anchorRect.right - 210}px`, top: `${actionMenu.anchorRect.bottom + 6}px`, visibility: 'hidden' }
             }
             onPointerDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
           >
             {menuFolder ? (
               <>
@@ -1555,6 +1588,24 @@ function CanvasManager({
                   type="button"
                   onClick={() => {
                     setActionMenu(null);
+                    void onOpen(menuCanvas.id, menuCanvas);
+                  }}
+                >
+                  {say('打开画布', 'Open canvas')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionMenu(null);
+                    onStar(menuCanvas.id);
+                  }}
+                >
+                  {menuCanvas.starred ? say('取消收藏', 'Unstar') : say('收藏', 'Star')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionMenu(null);
                     setName(menuCanvas.name);
                     setEditing(menuCanvas.id);
                   }}
@@ -1601,6 +1652,37 @@ function CanvasManager({
           portalHost,
         );
       })()}
+      {surfaceMenu && (
+        <ContextMenu
+          x={surfaceMenu.x}
+          y={surfaceMenu.y}
+          openKey={`workspace-surface:${surfaceMenu.x}:${surfaceMenu.y}:${surfaceMenu.openedAt}`}
+          ariaLabel={say('管理画布', 'Manage canvases')}
+          sections={[
+            [
+              {
+                id: 'ws-new-canvas',
+                icon: 'plus',
+                label: say('新建画布', 'New canvas'),
+                onSelect: () => { void onCreate(''); },
+              },
+              !trash && {
+                id: 'ws-new-folder',
+                icon: 'folder',
+                label: say('新建文件夹', 'New folder'),
+                onSelect: () => startNewFolder(''),
+              },
+              onImport && {
+                id: 'ws-import',
+                icon: 'branch',
+                label: say('导入 WDF', 'Import WDF'),
+                onSelect: () => onImport(),
+              },
+            ],
+          ]}
+          onClose={() => setSurfaceMenu(null)}
+        />
+      )}
     </div>
   );
 }
@@ -1608,6 +1690,7 @@ function CanvasManager({
 export function CanvasSwitcher({ items, onOpen, onClose, say }) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
+  const [menu, setMenu] = useState(null);
   const list = queryLibrary(items, { query }).slice(0, 12);
   const input = useRef(null);
   const dialog = useRef(null);
@@ -1684,6 +1767,12 @@ export function CanvasSwitcher({ items, onOpen, onClose, say }) {
                   if (result !== false) onClose();
                 });
               }}
+              onContextMenu={(e) => {
+                if (e.shiftKey) return;
+                e.preventDefault();
+                e.stopPropagation();
+                setMenu({ canvas: c, x: e.clientX, y: e.clientY, openedAt: Date.now() });
+              }}
             >
               <span>▧</span>
               <strong>{c.name}</strong>
@@ -1694,6 +1783,38 @@ export function CanvasSwitcher({ items, onOpen, onClose, say }) {
           {!list.length && <p>{say('没有匹配的画布', 'No matching canvases')}</p>}
         </div>
         <footer>{say('↑ ↓ 选择 · Enter 打开', '↑ ↓ navigate · Enter open')}</footer>
+        {menu && (
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            openKey={`switcher:${menu.canvas.id}:${menu.x}:${menu.y}:${menu.openedAt}`}
+            ariaLabel={menu.canvas.name}
+            header={{ badgeTone: 'canvas', title: menu.canvas.name }}
+            sections={[
+              [
+                {
+                  id: 'sw-open',
+                  icon: 'locate',
+                  label: say('打开画布', 'Open canvas'),
+                  onSelect: () => {
+                    void Promise.resolve(onOpen(menu.canvas.id)).then((result) => {
+                      if (result !== false) onClose();
+                    });
+                  },
+                },
+                {
+                  id: 'sw-copy-link',
+                  icon: 'link',
+                  label: say('复制画布链接', 'Copy canvas link'),
+                  onSelect: () => {
+                    navigator.clipboard?.writeText?.(`[[${menu.canvas.name}]]`).catch?.(() => {});
+                  },
+                },
+              ],
+            ]}
+            onClose={() => setMenu(null)}
+          />
+        )}
       </section>
     </div>
   );
