@@ -639,8 +639,10 @@ export function ChatModeView({
       ? tr("给正在运行的 Pi 补充指令：回车排队，⌘/Ctrl+回车立即引导", "Tell the running Pi more: Enter queues, Cmd/Ctrl+Enter steers now")
       : enabledAgentsCount > 0
         ? actionRunner === "pi"
-          ? `${tr("让 Pi 接着做什么……", "What should Pi do next…")}  ${tr("@ 引用文件 · / 命令和技能 · ! 直接运行命令", "@ files · / commands and skills · ! run a command")}`
-          : `${tr(`描述要交给${actionRunnerLabel || actionRunner}的任务……`, `Describe the task for ${actionRunnerLabel || actionRunner}…`)}  @ ${tr("引用文件", "Mention a file")}`
+          ? `${tr("让 Pi 接着做什么……", "What should Pi do next…")}  ${suggestProps?.workspace ? tr("@ 引用文件 · / 命令和技能 · ! 直接运行命令", "@ files · / commands and skills · ! run a command") : tr("/ 命令和技能 · ! 直接运行命令", "/ commands and skills · ! run a command")}`
+          : suggestProps?.workspace
+            ? `${tr(`描述要交给${actionRunnerLabel || actionRunner}的任务……`, `Describe the task for ${actionRunnerLabel || actionRunner}…`)}  @ ${tr("引用文件", "Mention a file")}`
+            : tr(`描述要交给${actionRunnerLabel || actionRunner}的任务……`, `Describe the task for ${actionRunnerLabel || actionRunner}…`)
         : tr("先在 设置 → 行动模式 里启用一个执行器", "Enable an agent in Settings → Action mode first")
     : forkTarget
       ? tr("输入针对这条分岔的新问题……", "Ask a new question on this branch…")

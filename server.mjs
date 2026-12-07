@@ -1557,6 +1557,22 @@ void (async () => {
   } catch {}
 })();
 const MAX_KEPT_SNAPSHOTS = 12;
+const SCRATCH_ROOT = path.join(os.tmpdir(), 'wendaflow-scratch');
+async function ensureScratchRoot() {
+  await mkdir(SCRATCH_ROOT, { recursive: true });
+  return SCRATCH_ROOT;
+}
+async function createScratchWorkspace(jobId) {
+  const dir = path.join(SCRATCH_ROOT, jobId);
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
+void (async () => {
+  try {
+    const entries = await Promise.all((await readdir(SCRATCH_ROOT)).map(async (name) => ({ name, at: (await stat(path.join(SCRATCH_ROOT, name)).catch(() => ({ mtimeMs: 0 }))).mtimeMs })));
+    for (const old of entries.sort((a, b) => b.at - a.at).slice(24)) await rm(path.join(SCRATCH_ROOT, old.name), { recursive: true, force: true });
+  } catch {}
+})();
 async function startJobSnapshot(job, workspace) {
   try {
     const snapshot = await takeSnapshot(workspace, path.join(SNAPSHOT_ROOT, job.id));
@@ -1586,7 +1602,7 @@ function touchJob(job) { if (job) job.rev = (job.rev || 0) + 1; }
 function addJobNote(job, text) { job.events.push({ id: job.events.length + 1, type: 'status', text, at: new Date().toISOString() }); touchJob(job); }
 
 function publicJob(job) {
-  return { id: job.id, rev: job.rev || 0, runner: job.runner, status: job.status, startedAt: job.startedAt, completedAt: job.completedAt, events: job.events.slice(-240), terminal: job.terminal || '', sessionId: job.sessionId || '', pending: job.pending || [], canSteer: !!job.control?.steer && job.status === 'running', changes: job.changes || null, usage: job.usage || null, extensionStatus: job.extensionStatus || null, extensionWidgets: job.extensionWidgets || null, isolated: !!job.isolated, output: job.output, error: job.error, before: job.before, after: job.after, artifacts: (job.artifacts || []).map((item, index) => ({ id: `${job.id}-${index}`, name: item.name, size: item.size, type: item.type, image: item.image, state: item.state, localPath: item.path, url: `http://${HOST}:${PORT}/agent/artifact?job=${encodeURIComponent(job.id)}&index=${index}` })) };
+  return { id: job.id, rev: job.rev || 0, runner: job.runner, status: job.status, startedAt: job.startedAt, completedAt: job.completedAt, events: job.events.slice(-240), terminal: job.terminal || '', sessionId: job.sessionId || '', pending: job.pending || [], canSteer: !!job.control?.steer && job.status === 'running', changes: job.changes || null, usage: job.usage || null, extensionStatus: job.extensionStatus || null, extensionWidgets: job.extensionWidgets || null, isolated: !!job.isolated, noWorkspace: !!job.noWorkspace, output: job.output, error: job.error, before: job.before, after: job.after, artifacts: (job.artifacts || []).map((item, index) => ({ id: `${job.id}-${index}`, name: item.name, size: item.size, type: item.type, image: item.image, state: item.state, localPath: item.path, url: `http://${HOST}:${PORT}/agent/artifact?job=${encodeURIComponent(job.id)}&index=${index}` })) };
 }
 
 const personalCloud=process.env.WENDAFLOW_CLOUD_DIR?cloudApi({root:process.env.WENDAFLOW_CLOUD_DIR,origin:process.env.WENDAFLOW_PUBLIC_ORIGIN,secure:process.env.WENDAFLOW_CLOUD_INSECURE!=='1'}):null;
@@ -1722,8 +1738,9 @@ const server = http.createServer(async (req, res) => {
       const { sessionId = '', cwd = '', command = '' } = await readJson(req);
       const session = piToken(sessionId);
       if (!session) throw new Error('这张卡片没有保存 Pi 会话');
-      const folder = String(cwd || defaultWorkspace); await validateDirectory(folder);
-      const answers = await piRpcQuery(command, [], [{ id: 'points', type: 'get_fork_messages' }, { id: 'tree', type: 'get_tree' }], 30_000, folder, (await findPiSessionFile(session)) || session);
+      const folder = String(cwd || defaultWorkspace).trim();
+      const targetDir = folder ? await validateDirectory(folder) : await ensureScratchRoot();
+      const answers = await piRpcQuery(command, [], [{ id: 'points', type: 'get_fork_messages' }, { id: 'tree', type: 'get_tree' }], 30_000, targetDir, (await findPiSessionFile(session)) || session);
       const record = answers.get('points'), tree = answers.get('tree');
       if (!record?.success) throw new Error(record?.error || '读不到这个会话');
       const points = (record.data?.messages || []).map((item) => ({ entryId: String(item.entryId || ''), text: String(item.text || '').slice(0, 4000) })).filter((item) => item.entryId);
@@ -1756,15 +1773,32 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'POST' && req.url === '/agents/project-instructions') {
-    try { const { cwd = '' } = await readJson(req); const folder = String(cwd || defaultWorkspace); await validateDirectory(folder); reply(res, 200, { files: await projectInstructions(folder) }); } catch (error) { reply(res, 400, { error: error.message }); }
+    try {
+      const { cwd = '', noWorkspace = false } = await readJson(req);
+      const folder = noWorkspace === true ? '' : String(cwd || defaultWorkspace).trim();
+      if (!folder) { reply(res, 200, { files: [] }); return; }
+      await validateDirectory(folder);
+      reply(res, 200, { files: await projectInstructions(folder) });
+    } catch (error) { reply(res, 400, { error: error.message }); }
     return;
   }
   if (req.method === 'POST' && req.url === '/agents/pi/commands') {
-    try { const { command = '', cwd = '' } = await readJson(req); const folder = String(cwd || defaultWorkspace); await validateDirectory(folder); reply(res, 200, { commands: await piCommands(command, folder) }); } catch (error) { reply(res, 400, { error: error.message }); }
+    try {
+      const { command = '', cwd = '', noWorkspace = false } = await readJson(req);
+      const folder = noWorkspace === true ? '' : String(cwd || defaultWorkspace).trim();
+      const targetDir = folder ? await validateDirectory(folder) : await ensureScratchRoot();
+      reply(res, 200, { commands: await piCommands(command, targetDir) });
+    } catch (error) { reply(res, 400, { error: error.message }); }
     return;
   }
   if (req.method === 'POST' && req.url === '/agents/files') {
-    try { const { cwd = '', query = '' } = await readJson(req); const folder = String(cwd || defaultWorkspace); await validateDirectory(folder); reply(res, 200, { files: await listWorkspaceFiles(folder, String(query), 30) }); } catch (error) { reply(res, 400, { error: error.message }); }
+    try {
+      const { cwd = '', query = '', noWorkspace = false } = await readJson(req);
+      const folder = noWorkspace === true ? '' : String(cwd || defaultWorkspace).trim();
+      if (!folder) { reply(res, 200, { files: [] }); return; }
+      await validateDirectory(folder);
+      reply(res, 200, { files: await listWorkspaceFiles(folder, String(query), 30) });
+    } catch (error) { reply(res, 400, { error: error.message }); }
     return;
   }
   if (req.method === 'POST' && req.url === '/agents/pi/sessions') {
@@ -1821,9 +1855,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/open-directory') {
     try {
       const { workspace = '' } = await readJson(req);
-      const target = path.resolve(workspace || process.cwd());
-      const info = await stat(target);
-      if (!info.isDirectory()) throw new Error('工作目录不存在');
+      const raw = String(workspace || defaultWorkspace).trim();
+      if (!raw) throw new Error('当前未指定工作目录');
+      const target = await validateDirectory(raw);
       openWithSystemApplication(target);
       reply(res, 200, { ok: true });
     } catch (error) { reply(res, 400, { error: error.message }); }
@@ -1831,12 +1865,14 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'POST' && req.url === '/agent/start') {
     try {
-      const { runner = 'codex', prompt, images = [], files = [], workspace: requestedWorkspace, options = {}, isolate = false, piProviders = null } = await readJson(req, 90_000_000);
+      const { runner = 'codex', prompt, images = [], files = [], workspace: requestedWorkspace, noWorkspace = false, options = {}, isolate = false, piProviders = null } = await readJson(req, 90_000_000);
       if (runner === 'pi' && piProviders && Array.isArray(piProviders.profiles)) await setWendaflowPiProfiles(piProviders.profiles, piProviders.preferred);
-      const realWorkspace = typeof requestedWorkspace === 'string' && requestedWorkspace.trim() ? requestedWorkspace : defaultWorkspace;
+      const explicitNone = noWorkspace === true;
+      const realWorkspace = explicitNone ? '' : (typeof requestedWorkspace === 'string' && requestedWorkspace.trim() ? requestedWorkspace.trim() : defaultWorkspace);
+      const hasWorkspace = Boolean(realWorkspace);
       if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('任务内容不能为空');
       const id = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const job = { id, rev: 1, runner, realWorkspace, isolated: isolate === true ? { workspace: realWorkspace, copy: path.join(SNAPSHOT_ROOT, `iso-${id}`, 'ws') } : null, status: 'running', startedAt: new Date().toISOString(), events: [{ id: 1, type: 'status', text: `${runner} 已启动`, at: new Date().toISOString() }], terminal: '', output: '', error: null, child: null, abort: null };
+      const job = { id, rev: 1, runner, realWorkspace, noWorkspace: !hasWorkspace, isolated: hasWorkspace && isolate === true ? { workspace: realWorkspace, copy: path.join(SNAPSHOT_ROOT, `iso-${id}`, 'ws') } : null, status: 'running', startedAt: new Date().toISOString(), events: [{ id: 1, type: 'status', text: `${runner} 已启动`, at: new Date().toISOString() }], terminal: '', output: '', error: null, child: null, abort: null };
       agentJobs.set(id, job);
       void persistJob(job);
       reply(res, 202, publicJob(job));
@@ -1858,35 +1894,41 @@ const server = http.createServer(async (req, res) => {
             addEvent('status', `等待你回答：${entry.title || entry.tool}`);
           } else if (action === 'add') {
             const { raw, ...shown } = entry;
-            const suggestion = suggestRule(entry.tool, raw, workspace);
+            const suggestion = hasWorkspace ? suggestRule(entry.tool, raw, workspace) : null;
             job.pending = [...(job.pending || []), { ...shown, ...(suggestion ? { suggestion: { label: suggestion.label, kind: suggestion.kind } } : {}) }];
             (job.pendingRaw ||= new Map()).set(entry.id, suggestion);
             addEvent('status', `等待你批准：${entry.tool}`);
-            if (matchesRule(allowRules.get(realWorkspace), entry.tool, raw, workspace)) { addEvent('status', '符合你保存的“以后都允许”规则，已自动批准'); job.control?.respond?.(entry.id, true); }
+            if (hasWorkspace && matchesRule(allowRules.get(realWorkspace), entry.tool, raw, workspace)) { addEvent('status', '符合你保存的“以后都允许”规则，已自动批准'); job.control?.respond?.(entry.id, true); }
           }
           else { const asked = (job.pending || []).find((item) => item.id === entry.id); job.pending = (job.pending || []).filter((item) => item.id !== entry.id); addEvent('status', asked?.kind && asked.kind !== 'approval' ? (approved ? '已回答' : '已取消') : approved ? '已批准' : '已拒绝'); }
           touchJob(job);
         };
-        // An isolated run works on a copy; the real folder is only touched when its result is applied.
-        const workspace = job.isolated ? job.isolated.copy : realWorkspace;
+        // Without a working folder, run inside an empty per-job scratch directory in os.tmpdir()
+        // so agents never see or modify Wendaflow's program folder or unrelated git repositories.
+        let workspace = job.isolated ? job.isolated.copy : realWorkspace;
         try {
-          if (job.isolated) {
+          if (!hasWorkspace) {
+            workspace = await createScratchWorkspace(id);
+            addEvent('status', '未指定工作目录，本次在独立空白空间运行');
+          } else if (job.isolated) {
             const copied = await copyWorkspace(realWorkspace, workspace);
             if (!copied.ok) throw new Error('工作目录太大，无法在隔离副本中运行；请缩小目录，或关闭“并排对比”。');
             addEvent('status', '已复制工作目录，本次在隔离副本中运行，不会改动原目录，直到你选择采用结果');
           }
-          job.before = await gitWorkspaceState(workspace);
-          addEvent('status', '已记录执行前的工作区状态');
-          if (await startJobSnapshot(job, workspace)) addEvent('status', '已为本次运行建立文件快照，可随时查看改动或撤销');
+          if (hasWorkspace) {
+            job.before = await gitWorkspaceState(workspace);
+            addEvent('status', '已记录执行前的工作区状态');
+            if (await startJobSnapshot(job, workspace)) addEvent('status', '已为本次运行建立文件快照，可随时查看改动或撤销');
+          }
           const hooks = { onChild: (child) => { job.child = child; }, onAbort: (abort) => { job.abort = abort; }, onEvent: addEvent, onEventUpdate: updateEvent, onUsage: (usage) => { job.usage = usage; touchJob(job); }, onPending, onExtensionStatus: (key, value) => { const next = { ...(job.extensionStatus || {}) }; if (value) next[key] = value; else delete next[key]; job.extensionStatus = next; touchJob(job); }, onExtensionWidget: (key, lines) => { const next = { ...(job.extensionWidgets || {}) }; if (lines.length) next[key] = lines; else delete next[key]; job.extensionWidgets = next; touchJob(job); }, onControl: (control) => { job.control = control; touchJob(job); } };
           addEvent('config', `执行配置：${JSON.stringify(options)}`);
           const safeImages = Array.isArray(images) ? images : [], safeFiles = Array.isArray(files) ? files : [];
-          const taskPrompt = await expandMentions(prompt.trim(), workspace);
+          const taskPrompt = hasWorkspace ? await expandMentions(prompt.trim(), workspace) : prompt.trim();
           if (taskPrompt !== prompt.trim()) addEvent('status', '已附上任务里 @ 引用的文件内容');
           const result = runner === 'codex' ? await runCodex(taskPrompt, safeImages, safeFiles, workspace, hooks, options) : await runCliAgent(runner, taskPrompt, safeImages, safeFiles, workspace, hooks, options);
           if (job.status === 'stopped') { await finalizeJobChanges(job); return; }
           await finalizeJobChanges(job);
-          job.output = result.output; job.terminal = result.terminal; job.sessionId = result.sessionId || ''; job.after = await gitWorkspaceState(workspace); job.artifacts = await collectJobArtifacts(workspace, job.after, result.output, job.startedAt); job.status = 'done'; job.completedAt = new Date().toISOString(); addEvent('result', result.output); addEvent('status', '执行完成');
+          job.output = result.output; job.terminal = result.terminal; job.sessionId = result.sessionId || ''; job.after = hasWorkspace ? await gitWorkspaceState(workspace) : null; job.artifacts = await collectJobArtifacts(workspace, job.after || {}, result.output, job.startedAt); job.status = 'done'; job.completedAt = new Date().toISOString(); addEvent('result', result.output); addEvent('status', '执行完成');
         } catch (error) {
           if (job.status === 'stopped') { await finalizeJobChanges(job); return; }
           await finalizeJobChanges(job);
@@ -2023,9 +2065,10 @@ const server = http.createServer(async (req, res) => {
       const { sessionId = '', cwd = '', command = '', instructions = '' } = await readJson(req);
       const session = piToken(sessionId);
       if (!session) throw new Error('这张卡片没有保存 Pi 会话');
-      const folder = String(cwd || defaultWorkspace); await validateDirectory(folder);
+      const folder = String(cwd || defaultWorkspace).trim();
+      const targetDir = folder ? await validateDirectory(folder) : await ensureScratchRoot();
       const request = { id: 'compact', type: 'compact', ...(String(instructions).trim() ? { customInstructions: String(instructions).trim().slice(0, 2000) } : {}) };
-      const answers = await piRpcQuery(command, [], [request], 300_000, folder, (await findPiSessionFile(session)) || session);
+      const answers = await piRpcQuery(command, [], [request], 300_000, targetDir, (await findPiSessionFile(session)) || session);
       const record = answers.get('compact');
       if (!record?.success) throw new Error(/nothing to compact/i.test(record?.error || '') ? '会话还很短，没有需要压缩的内容' : record?.error || '压缩失败');
       reply(res, 200, { tokensBefore: record.data?.tokensBefore ?? null, tokensAfter: record.data?.estimatedTokensAfter ?? null });
@@ -2068,14 +2111,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'POST' && (req.url === '/codex' || req.url === '/agent')) {
+    let ephemeralDir = '';
     try {
-      const { runner = 'codex', prompt, images = [], files = [], workspace: requestedWorkspace, options = {} } = await readJson(req, 90_000_000);
-      const workspace = typeof requestedWorkspace === 'string' && requestedWorkspace.trim() ? requestedWorkspace : defaultWorkspace;
+      const { runner = 'codex', prompt, images = [], files = [], workspace: requestedWorkspace, noWorkspace = false, options = {} } = await readJson(req, 90_000_000);
+      const explicitNone = noWorkspace === true;
+      let workspace = explicitNone ? '' : (typeof requestedWorkspace === 'string' && requestedWorkspace.trim() ? requestedWorkspace.trim() : defaultWorkspace);
       if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('任务内容不能为空');
+      if (!workspace) {
+        ephemeralDir = await mkdtemp(path.join(os.tmpdir(), 'wendaflow-run-'));
+        workspace = ephemeralDir;
+      }
       const safeImages = Array.isArray(images) ? images : [], safeFiles = Array.isArray(files) ? files : [];
       const result = runner === 'codex' ? await runCodex(prompt.trim(), safeImages, safeFiles, workspace, {}, options) : await runCliAgent(runner, prompt.trim(), safeImages, safeFiles, workspace, {}, options);
       reply(res, 200, result);
     } catch (error) { reply(res, 400, { error: error.message }); }
+    finally { if (ephemeralDir) await rm(ephemeralDir, { recursive: true, force: true }).catch(() => {}); }
     return;
   }
   if (req.method === 'POST' && req.url === '/models/probe') {

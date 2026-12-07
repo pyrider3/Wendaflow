@@ -415,15 +415,15 @@ export function AgentsPanel({
 
         {effectiveTab === "workspace" && (
           <>
-            <Group title={tr("默认工作目录", "Default working directory")} hint={tr("没有指定文件夹的行动会在这里运行，而不是在 Wendaflow 自己的程序目录里。", "Actions with no folder chosen run here instead of in Wendaflow's own program folder.")}>
+            <Group title={tr("默认工作目录", "Default working directory")} hint={tr("默认不选择工作目录（在独立空白空间运行）；如需让行动默认作用于某个项目，可在这里指定。", "No folder selected by default (runs in an isolated empty space). Set a folder here if you want actions to target a project by default.")}>
               <div className="sx-row">
                 <div className="sx-row-text">
-                  <strong>{workspaceConfig?.defaultWorkspace || tr("还没有设置", "Not set yet")}</strong>
-                  {!workspaceConfig?.defaultWorkspace && <span>{tr("现在会在 Wendaflow 的程序目录里运行，Pi 等执行器可能往里面写文件。", "Actions currently run in Wendaflow's program folder, where agents such as Pi may write files.")}</span>}
+                  <strong>{workspaceConfig?.defaultWorkspace || tr("无工作目录（默认）", "No working folder (default)")}</strong>
+                  {!workspaceConfig?.defaultWorkspace && <span>{tr("不绑定本地文件夹，执行器会在独立空白空间运行，不会读取或修改本地项目文件。", "No local folder is bound; agents run in an isolated empty space without reading or editing local project files.")}</span>}
                 </div>
                 <div className="sx-row-control">
                   <Button onClick={async () => setFolderError((await onPickWorkspace()) || "")}>{tr("选择文件夹", "Choose folder")}</Button>
-                  {workspaceConfig?.defaultWorkspace && <Button onClick={() => applyFolder("")}>{tr("改回程序目录", "Use the program folder")}</Button>}
+                  {workspaceConfig?.defaultWorkspace && <Button onClick={() => applyFolder("")}>{tr("改为无工作目录", "Switch to no working folder")}</Button>}
                 </div>
               </div>
               <div className="sx-row stack">

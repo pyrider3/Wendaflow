@@ -39,6 +39,7 @@ const RETIRED_THEMES = { sage: 'fog', paper: 'notebook', midnight: 'obsidian', g
 import {ExitAnimated} from './components/useExitAnimation.js';
 const POP_EXIT = { inPlace: true, duration: 150, to: 'translateY(6px) scale(.97)' };
 const BOTTOM_TOAST_EXIT = { duration: 170, to: 'translateY(10px) scale(.96)' };
+const NO_WORKSPACE = '__none__';
 import {ModelConnectionsPanel} from './components/ModelConnectionsPanel.jsx';
 import {DEFAULT_OLLAMA, DEFAULT_CLOUD, loadLocalProfiles, loadCloudProfiles, resolveInitialChatModel, resolveModelProfile} from './components/modelProfiles.mjs';
 import {AGENT_IDS, AGENT_LABELS, buildRunnerModelGroups, resolveRunnerEffortLevels} from './agents/catalog.mjs';
@@ -316,7 +317,7 @@ function App() {
   const quickSpace=useRef(false);
   const quickCopy=quickThoughtCopy(uiLanguage);
   useEffect(()=>{localStorage.setItem('wendaflow-quick-thought',quickThought?'1':'0');},[quickThought]);
-  useEffect(()=>{panFramesRef.current?.clear();dragFramesRef.current?.clear();resizeFramesRef.current?.clear();relationFramesRef.current?.clear();marqueeRectRef.current=null;relationRectRef.current=null;panInputRef.current=null;cameraGestureRef.current=false;if(sizePublishTimerRef.current)clearTimeout(sizePublishTimerRef.current);if(foldTimerRef.current)clearTimeout(foldTimerRef.current);setFoldingId(null);setInspectorOpen(false);setSelectedConnections([]);setLineSelectionMenu(null);setLinkingFrom(null);setDragging(null);setMarquee(null);setRelationDrag(null);relationDragRef.current=null;setEditingNode(null);setEditingGroupId(null);setInlineEditSize(null);setQuickEditor(null);quickBlankClick.current=null;clearQuickSlicePreview();setMobileSelectMode(false);setMobileComposerToolsOpen(false);},[activeCanvasId]);
+  useEffect(()=>{panFramesRef.current?.clear();dragFramesRef.current?.clear();resizeFramesRef.current?.clear();relationFramesRef.current?.clear();marqueeRectRef.current=null;relationRectRef.current=null;panInputRef.current=null;cameraGestureRef.current=false;publishNodeSizes();if(foldTimerRef.current)clearTimeout(foldTimerRef.current);setFoldingId(null);setInspectorOpen(false);setSelectedConnections([]);setLineSelectionMenu(null);setLinkingFrom(null);setDragging(null);setMarquee(null);setRelationDrag(null);relationDragRef.current=null;setEditingNode(null);setEditingGroupId(null);setInlineEditSize(null);setQuickEditor(null);quickBlankClick.current=null;clearQuickSlicePreview();setMobileSelectMode(false);setMobileComposerToolsOpen(false);},[activeCanvasId]);
   useEffect(()=>{
     const down=e=>{if(e.key===' '&&!e.target.closest?.('input,textarea,select,button,[contenteditable="true"]')){quickSpace.current=true;canvasRef.current?.classList.add('space-panning');e.preventDefault();}};
     const up=e=>{if(e.key===' '){quickSpace.current=false;canvasRef.current?.classList.remove('space-panning');}};const blur=()=>{quickSpace.current=false;canvasRef.current?.classList.remove('space-panning');};
@@ -426,6 +427,21 @@ function App() {
     return () => { document.removeEventListener('pointerdown', close, true); document.removeEventListener('keydown', close); };
   }, [actionOptionsOpen, chatOptionsOpen]);
   const [actionWorkspace, setActionWorkspace] = useState('');
+  const [recentWorkspaces, setRecentWorkspaces] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('wendaflow-recent-workspaces'));
+      return Array.isArray(saved) ? saved.filter((item) => typeof item === 'string' && item.trim()).slice(0, 5) : [];
+    } catch { return []; }
+  });
+  const rememberRecentWorkspace = (folder) => {
+    const clean = String(folder || '').trim();
+    if (!clean) return;
+    setRecentWorkspaces((current) => {
+      const next = [clean, ...current.filter((item) => item !== clean)].slice(0, 5);
+      try { localStorage.setItem('wendaflow-recent-workspaces', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
   const [workspaceDraft, setWorkspaceDraft] = useState('');
   const [workspaceError, setWorkspaceError] = useState('');
   const [agentSettings, setAgentSettings] = useState(() => {
@@ -797,6 +813,8 @@ function App() {
   }, [nodes, selectedIds, quickThought]);
   const activeCloud = cloudProfiles.find((profile) => profile.id === activeCloudId) || cloudProfiles[0] || DEFAULT_CLOUD;
   const activeCanvas = canvases.find((canvas) => canvas.id === activeCanvasId) || canvases[0];
+  const explicitNoWorkspace = actionWorkspace === NO_WORKSPACE;
+  const effectiveFolder = explicitNoWorkspace ? '' : (actionWorkspace || activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || '');
   const workspaceItems=useMemo(()=>listLibraryCanvases(canvases,workspaceMeta),[canvases,workspaceMeta]);
   const [cloudState,setCloudState]=useState({user:null,documents:[],status:'',autoSync:false});
   const cloudActionsRef=useRef(null);
@@ -3857,7 +3875,7 @@ function App() {
       const response = await fetch(`${LOCAL_PROXY_URL}/resolve-directory`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: typed }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      setActionWorkspace(result.path); setWorkspaceDraft(''); setWorkspaceError('');
+      setActionWorkspace(result.path); rememberRecentWorkspace(result.path); setWorkspaceDraft(''); setWorkspaceError(''); setActionOptionsOpen(false);
     } catch (error) { setWorkspaceError(systemText(error.message)); }
   }
 
@@ -3874,7 +3892,8 @@ function App() {
         path = result.path || '';
       }
       if (!path) return;
-      if (forCurrentAction) setActionWorkspace(path);
+      rememberRecentWorkspace(path);
+      if (forCurrentAction) { setActionWorkspace(path); setActionOptionsOpen(false); }
       else setCanvases((items) => items.map((canvas) => canvas.id === activeCanvasId ? { ...canvas, workspace: path } : canvas));
     } catch (error) { setWorkspaceError(systemText(error.message)); setProjectStatus(tr(`选择目录失败：${error.message}`,`Operation failed: ${error.message}`)); }
   }
@@ -3975,7 +3994,7 @@ function App() {
       title: creationType === 'thought' && !text && attachments.length ? '' : questionTitle(text, creationType === 'action' ? tr('新行动',"New action") : creationType === 'thought' ? tr('新想法',"New idea") : tr('图片问题',"Image question")),
       content: creationType === 'thought' ? text : requestText, prompt: creationType === 'conversation' ? requestText : null,
       x: pos.x, y: pos.y, attachments,
-      status: creationType === 'action' ? 'running' : creationType === 'conversation' ? 'queued' : 'done', generationPhase: creationType === 'conversation' ? tr('请求已排队，正在准备上下文…',"Request queued…") : null, modelValue: model, actionRunner, actionPlanFirst: creationType === 'action' && planFirst && actionRunner !== 'deepseek', actionOptions: actionRunner === 'pi' ? { ...taskAgentSettings.pi, resources: { ...piResources_run }, compactFirst: piCompactFirst, ...(pendingPiFork && typeof selected !== 'undefined' && pendingPiFork.sourceId === selected?.id ? { forkEntryId: pendingPiFork.entryId } : {}) } : taskAgentSettings[actionRunner], actionIsolated: creationType === 'action' && isolateRun ? true : undefined, actionWorkspace: actionWorkspace || activeCanvas?.workspace || '', execution: creationType === 'action' ? { activityCollapsed: true, events: [] } : undefined,
+      status: creationType === 'action' ? 'running' : creationType === 'conversation' ? 'queued' : 'done', generationPhase: creationType === 'conversation' ? tr('请求已排队，正在准备上下文…',"Request queued…") : null, modelValue: model, actionRunner, actionPlanFirst: creationType === 'action' && planFirst && actionRunner !== 'deepseek', actionOptions: actionRunner === 'pi' ? { ...taskAgentSettings.pi, resources: { ...piResources_run }, compactFirst: piCompactFirst, ...(pendingPiFork && typeof selected !== 'undefined' && pendingPiFork.sourceId === selected?.id ? { forkEntryId: pendingPiFork.entryId } : {}) } : taskAgentSettings[actionRunner], actionIsolated: creationType === 'action' && isolateRun ? true : undefined, actionWorkspace: explicitNoWorkspace ? '' : (actionWorkspace || activeCanvas?.workspace || ''), actionNoWorkspace: creationType === 'action' && !effectiveFolder ? true : undefined, execution: creationType === 'action' ? { activityCollapsed: true, events: [] } : undefined,
     };
     const compareRoots = (() => {
       if (!(compareMode && variantB && creationType === 'action')) return [root];
@@ -3991,7 +4010,7 @@ function App() {
     setSelectedId(root.id);
     setSelectedIds(new Set([root.id]));
     setNewNodeId(root.id);
-    setDraft(''); setPiCompactFirst(false); setPendingPiFork(null); setAttachments([]); setRootComposerOpen(false); setActionOptionsOpen(false); setActionWorkspace(''); setTaskAgentSettings(settingsForFolder(activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || '')); resetCompare();
+    setDraft(''); setPiCompactFirst(false); setPendingPiFork(null); setAttachments([]); setRootComposerOpen(false); setActionOptionsOpen(false); if (actionWorkspace !== NO_WORKSPACE) { setActionWorkspace(''); setTaskAgentSettings(settingsForFolder(activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || '')); } resetCompare();
     if (nodeAnimationTimerRef.current) clearTimeout(nodeAnimationTimerRef.current);
     nodeAnimationTimerRef.current = window.setTimeout(() => setNewNodeId(null), 520);
     if (root.type === 'conversation') await generateResponse(root.id, model, sourceNodes, null, requestText, root.attachments);
@@ -4199,7 +4218,8 @@ function App() {
               }
             : taskAgentSettings[actionRunner],
           actionIsolated: isolateRun ? true : undefined,
-          actionWorkspace: actionWorkspace || activeCanvas?.workspace || '',
+          actionWorkspace: explicitNoWorkspace ? '' : (actionWorkspace || activeCanvas?.workspace || ''),
+          actionNoWorkspace: !effectiveFolder ? true : undefined,
           contextRelations: [],
           contextExclusions: [],
           execution: { activityCollapsed: true, events: [] },
@@ -4231,8 +4251,10 @@ function App() {
       setPiCompactFirst(false);
       setPendingPiFork(null);
       setActionOptionsOpen(false);
-      setActionWorkspace('');
-      setTaskAgentSettings(settingsForFolder(activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || ''));
+      if (actionWorkspace !== NO_WORKSPACE) {
+        setActionWorkspace('');
+        setTaskAgentSettings(settingsForFolder(activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || ''));
+      }
       void approveAction(nextCard, [...liveNodes, nextCard], activeCanvas);
       return;
     }
@@ -4416,7 +4438,7 @@ function App() {
       setCollapsedIds((current) => { const next = new Set(current); next.delete(selected.id); return next; });
       setNewNodeId(created[0].id);
       selectNode(created[0].id);
-      closeBranch(); setDraft(''); setAttachments([]); setActionOptionsOpen(false); setActionWorkspace(''); setTaskAgentSettings(settingsForFolder(activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || ''));
+      closeBranch(); setDraft(''); setAttachments([]); setActionOptionsOpen(false); if (actionWorkspace !== NO_WORKSPACE) { setActionWorkspace(''); setTaskAgentSettings(settingsForFolder(activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || '')); }
       created.forEach((node) => generateResponse(node.id, node.modelValue, nodes, selected.id, text, node.attachments, node.contextExclusions, activeCanvasIdRef.current, extraRelations));
       return;
     }
@@ -4434,7 +4456,7 @@ function App() {
       attachments,
       x: position.x,
       y: position.y,
-      status: creationType === 'action' ? 'running' : creationType === 'conversation' ? 'queued' : 'done', generationPhase: creationType === 'conversation' ? tr('请求已排队，正在准备上下文…',"Request queued…") : null, actionRunner, actionPlanFirst: creationType === 'action' && planFirst && actionRunner !== 'deepseek', actionOptions: actionRunner === 'pi' ? { ...taskAgentSettings.pi, resources: { ...piResources_run }, compactFirst: piCompactFirst, ...(pendingPiFork && typeof selected !== 'undefined' && pendingPiFork.sourceId === selected?.id ? { forkEntryId: pendingPiFork.entryId } : {}) } : taskAgentSettings[actionRunner], actionIsolated: creationType === 'action' && isolateRun ? true : undefined, actionWorkspace: actionWorkspace || activeCanvas?.workspace || '', contextRelations: [...pendingContextRelations], execution: creationType === 'action' ? { activityCollapsed: true, events: [] } : undefined,
+      status: creationType === 'action' ? 'running' : creationType === 'conversation' ? 'queued' : 'done', generationPhase: creationType === 'conversation' ? tr('请求已排队，正在准备上下文…',"Request queued…") : null, actionRunner, actionPlanFirst: creationType === 'action' && planFirst && actionRunner !== 'deepseek', actionOptions: actionRunner === 'pi' ? { ...taskAgentSettings.pi, resources: { ...piResources_run }, compactFirst: piCompactFirst, ...(pendingPiFork && typeof selected !== 'undefined' && pendingPiFork.sourceId === selected?.id ? { forkEntryId: pendingPiFork.entryId } : {}) } : taskAgentSettings[actionRunner], actionIsolated: creationType === 'action' && isolateRun ? true : undefined, actionWorkspace: explicitNoWorkspace ? '' : (actionWorkspace || activeCanvas?.workspace || ''), actionNoWorkspace: creationType === 'action' && !effectiveFolder ? true : undefined, contextRelations: [...pendingContextRelations], execution: creationType === 'action' ? { activityCollapsed: true, events: [] } : undefined,
       modelValue: creationType === 'conversation' ? model : null,
       contextExclusions: [...excludedContextIds],
     };
@@ -5183,13 +5205,15 @@ function App() {
       const taskAttachments = [...inheritedAttachments, ...(actionNode.attachments || [])].filter((item) => item.dataUrl || item.sourcePath).map((item) => ({ name: item.name, type: item.type, dataUrl: item.dataUrl, sourcePath: item.sourcePath || '' }));
       const images = taskAttachments.filter((item) => item.dataUrl?.startsWith('data:image/'));
       const files = taskAttachments.filter((item) => !item.dataUrl?.startsWith('data:image/'));
-      const response = await fetch(`${LOCAL_PROXY_URL}/agent/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runner, prompt, images, files, workspace: actionNode.actionWorkspace || canvasSnapshot?.workspace || '', isolate: actionNode.actionIsolated === true, ...(runner === 'pi' ? { piProviders: piProviderPayload } : {}), options: { ...(actionNode.actionOptions || agentSettings[runner]), ...(planning ? ({ pi: { permission: 'read', readOnly: true }, codex: { accessMode: 'read-only' }, claude: { permissionMode: 'plan' }, antigravity: { permissionMode: 'plan' }, cursor: { permissionMode: 'plan' } }[runner] || {}) : {}), ...(piFork ? { parentSession: piFork.sessionId } : {}), ...(runner === 'pi' && /^!\S/.test(task.trim()) ? { bashCommand: task.trim().slice(1) } : {}) } }) });
+      const actionHasNoWorkspace = actionNode.actionNoWorkspace === true;
+      const runWorkspace = actionHasNoWorkspace ? '' : (actionNode.actionWorkspace || canvasSnapshot?.workspace || '');
+      const response = await fetch(`${LOCAL_PROXY_URL}/agent/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runner, prompt, images, files, workspace: runWorkspace, noWorkspace: actionHasNoWorkspace, isolate: actionNode.actionIsolated === true, ...(runner === 'pi' ? { piProviders: piProviderPayload } : {}), options: { ...(actionNode.actionOptions || agentSettings[runner]), ...(planning ? ({ pi: { permission: 'read', readOnly: true }, codex: { accessMode: 'read-only' }, claude: { permissionMode: 'plan' }, antigravity: { permissionMode: 'plan' }, cursor: { permissionMode: 'plan' } }[runner] || {}) : {}), ...(piFork ? { parentSession: piFork.sessionId } : {}), ...(runner === 'pi' && /^!\S/.test(task.trim()) ? { bashCommand: task.trim().slice(1) } : {}) } }) });
       let result = await response.json();
       if (!response.ok) throw new Error(result.error || tr(`Codex 返回 ${response.status}`,`Codex returned ${response.status}`));
       const jobId = result.id;
       const live=activeCanvasIdRef.current===taskCanvasId?currentNodes():(canvasDraftsRef.current.get(taskCanvasId)||await readCanvasState(taskCanvasId))?.nodes;
       if(!live?.some(node=>node.id===actionId && node.type==='action' && node.status==='running')){await stopAgentJob({execution:{jobId}});return;}
-      await followAgentJob({ canvasId: taskCanvasId, actionId, jobId, runner, task, initial: result, inheritedIds: inherited.map((item) => item.id), workspace: actionNode.actionWorkspace || canvasSnapshot?.workspace || '', forkedFrom: piFork?.sessionId || '' });
+      await followAgentJob({ canvasId: taskCanvasId, actionId, jobId, runner, task, initial: result, inheritedIds: inherited.map((item) => item.id), workspace: runWorkspace, forkedFrom: piFork?.sessionId || '' });
     } catch (error) {
       updateTaskNode(taskCanvasId, actionId, (node) => ({ ...node, status: 'failed', content: `${task}\n\n---\n\n${tr(`${runnerName} 执行失败：${systemText(error.message)}`,`${runnerName} execution failed: ${systemText(error.message)}`)}`, error: error.message }));
     }
@@ -5223,7 +5247,7 @@ function App() {
     const position = findBranchPosition(nodes, node, nodeSizes);
     const id = `node-${Date.now()}`;
     const text = steps?.length ? `${tr('只执行上面计划中的这些步骤，其余的不要做：', 'Carry out only these steps of the plan above, and skip the rest:')}\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}` : tr('按上面的计划执行。', 'Carry out the plan above.');
-    const child = { id, parentId: node.id, type: 'action', author: tr('执行代理', "Agent"), model: AGENT_LABELS[node.actionRunner], title: questionTitle(text, tr('新行动', "New action")), content: text, prompt: null, attachments: [], x: position.x, y: position.y, status: 'running', generationPhase: null, modelValue: null, actionRunner: node.actionRunner, actionOptions: node.actionOptions, actionWorkspace: node.actionWorkspace || '', actionIsolated: node.actionIsolated === true, contextRelations: [], contextExclusions: [], execution: { activityCollapsed: true, events: [] } };
+    const child = { id, parentId: node.id, type: 'action', author: tr('执行代理', "Agent"), model: AGENT_LABELS[node.actionRunner], title: questionTitle(text, tr('新行动', "New action")), content: text, prompt: null, attachments: [], x: position.x, y: position.y, status: 'running', generationPhase: null, modelValue: null, actionRunner: node.actionRunner, actionOptions: node.actionOptions, actionWorkspace: node.actionNoWorkspace ? '' : (node.actionWorkspace || ''), actionNoWorkspace: node.actionNoWorkspace ? true : undefined, actionIsolated: node.actionIsolated === true, contextRelations: [], contextExclusions: [], execution: { activityCollapsed: true, events: [] } };
     setNodes((items) => [...items.map((item) => item.id === node.id ? { ...item, planApproved: true } : item), child]);
     setNewNodeId(id); selectNode(id);
     if (chatMode) setChatLeafId(id);
@@ -5308,7 +5332,6 @@ function App() {
   }
 
   // Agent settings are remembered per working folder: the runner and any option changed in the composer for that folder.
-  const effectiveFolder = actionWorkspace || activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || '';
   function settingsForFolder(folder) {
     const merged = JSON.parse(JSON.stringify(agentSettings));
     const saved = folderSettings[folder]?.settings || {};
@@ -5324,21 +5347,24 @@ function App() {
   }
   useEffect(() => { try { localStorage.setItem('wendaflow-folder-settings', JSON.stringify(folderSettings)); } catch { /* storage blocked */ } }, [folderSettings]);
   useEffect(() => {
-    if (!effectiveFolder) return;
+    if (!effectiveFolder) {
+      setTaskAgentSettings(JSON.parse(JSON.stringify(agentSettings)));
+      return;
+    }
     setTaskAgentSettings(settingsForFolder(effectiveFolder));
     const savedRunner = folderSettings[effectiveFolder]?.runner;
     if (savedRunner && enabledAgents.includes(savedRunner)) setActionRunner(savedRunner);
   }, [effectiveFolder, folderSettings, agentSettings]);
   useEffect(() => {
     // Also loaded while the action composer is showing, so the folder chip can name the AGENTS.md Pi will read.
-    if (nodeType !== 'action' || !effectiveFolder || PUBLIC_WEB) return undefined;
+    if (nodeType !== 'action' || !effectiveFolder || PUBLIC_WEB) { setProjectInstructions([]); return undefined; }
     let cancelled = false;
     fetch(`${LOCAL_PROXY_URL}/agents/project-instructions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: effectiveFolder }) })
       .then((response) => response.json()).then((result) => { if (!cancelled) setProjectInstructions(result.files || []); }).catch(() => { if (!cancelled) setProjectInstructions([]); });
     return () => { cancelled = true; };
   }, [nodeType, effectiveFolder]);
 
-  const suggestProps = { enabled: nodeType === 'action' && !PUBLIC_WEB, commandsEnabled: actionRunner === 'pi', workspace: actionWorkspace || activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || '', piCommand: agentSettings.pi?.command || '', tr };
+  const suggestProps = { enabled: nodeType === 'action' && !PUBLIC_WEB, commandsEnabled: actionRunner === 'pi', workspace: effectiveFolder, piCommand: agentSettings.pi?.command || '', tr };
 
   function renderModeSwitch() {
     const modes = [['conversation', copy.chat], ['thought', copy.idea], ['draw', tr('绘图','Draw')], ...(comfyPlugin.composerMode ? [comfyPlugin.composerMode] : []), ...(aiControlPlugin.composerMode ? [aiControlPlugin.composerMode] : []), ...(debatePlugin.composerMode ? [debatePlugin.composerMode] : []), ['action', copy.action]].filter(([value]) => !PUBLIC_WEB || value !== 'action');
@@ -5374,10 +5400,10 @@ function App() {
     const isPi = actionRunner === 'pi';
     const source = liveCard(snapshot);
     const continuing = isPi && source?.type === 'action' && source.actionRunner === 'pi' && source.execution?.sessionId;
-    const folderName = effectiveFolder ? effectiveFolder.split(/[\\/]/).filter(Boolean).pop() || effectiveFolder : tr('默认目录','Default folder');
-    const instruction = isPi && piResources_run.contextFiles !== false ? projectInstructions.find((file) => file.scope !== 'global')?.name || '' : '';
+    const folderName = effectiveFolder ? effectiveFolder.split(/[\\/]/).filter(Boolean).pop() || effectiveFolder : tr('无工作目录','No working folder');
+    const instruction = isPi && effectiveFolder && piResources_run.contextFiles !== false ? projectInstructions.find((file) => file.scope !== 'global')?.name || '' : '';
     return <div className="pi-session-pills">
-      <button type="button" className="pi-pill folder" title={`${tr('工作目录','Working directory')}: ${effectiveFolder || tr('使用 Wendaflow 默认目录','Use Wendaflow default directory')}`} onClick={(event) => { event.stopPropagation(); setPopLeft(0); setActionOptionsOpen((value) => value === 'dir' ? false : 'dir'); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>{folderName}{instruction && <em>· {instruction}</em>}</button>
+      <button type="button" className={`pi-pill folder${effectiveFolder ? '' : ' empty'}`} title={`${tr('工作目录','Working directory')}: ${effectiveFolder || tr('无工作目录 · 在独立空白空间运行','No working folder — runs in an isolated empty scratch space')}`} onClick={(event) => { event.stopPropagation(); setPopLeft(0); setActionOptionsOpen((value) => value === 'dir' ? false : 'dir'); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>{folderName}{instruction && <em>· {instruction}</em>}</button>
       {isPi && pendingPiFork && source?.id === pendingPiFork.sourceId && <span className="pi-pill fork" title={pendingPiFork.text}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10M5 8c0-3 6-2 6-5M11 3v.01" /></svg>{tr('从会话中这句话之前分岔','Branching from before this message')}<button type="button" aria-label={tr('取消分岔点','Clear branch point')} onClick={() => setPendingPiFork(null)}>×</button></span>}
       {isPi && <span className="pi-pill" title={continuing ? tr('Pi 会从这张卡片的会话分岔继续，记得之前做过的事','Pi forks the session of this card and remembers what it did') : tr('Pi 会开一个新会话','Pi starts a new session')}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v6a3 3 0 0 0 3 3h3M5 3a1.5 1.5 0 1 0 0 .01M11 12a1.5 1.5 0 1 0 0 .01" /></svg>{continuing ? tr(`接着「${source.title}」的会话`, `Continues “${source.title}”`) : tr('新的 Pi 会话','New Pi session')}</span>}
     </div>;
@@ -5446,9 +5472,8 @@ function App() {
       : runnerNow === 'deepseek' ? (reasoningLabels[options.reasoning] || options.reasoning.toUpperCase())
       : runnerNow === 'pi' ? (() => { const level = options.thinking || (options.model ? '' : piInfo?.current?.thinkingLevel || ''); const label = level ? piEffortLevels(null, tr).find((item) => item.value === level)?.label : ''; return `${options.model || defaultModel}${label ? ` · ${tr('思考','Thinking')} ${label}` : ''}`; })()
       : (options.model || defaultModel);
-    const workspace = actionWorkspace || activeCanvas?.workspace || '';
-    const effectiveDirectory = workspace || workspaceConfig?.defaultWorkspace || '';
-    const chipDirectory = effectiveDirectory ? effectiveDirectory.split(/[\\/]/).filter(Boolean).pop() || effectiveDirectory : tr('默认目录','Default folder');
+    const effectiveDirectory = effectiveFolder;
+    const chipDirectory = effectiveDirectory ? effectiveDirectory.split(/[\\/]/).filter(Boolean).pop() || effectiveDirectory : tr('无工作目录','No working folder');
     const popWidths = { runner: 312, dir: 340, perm: 300, model: 380, more: 340, add: 260 };
     const piLevel = runnerNow === 'pi' ? options.thinking || (options.model ? '' : piInfo?.current?.thinkingLevel || '') : '';
     const piEffort = piLevel ? piEffortLevels(null, tr).find((item) => item.value === piLevel)?.label || piLevel : '';
@@ -5561,7 +5586,7 @@ function App() {
       </div> : <div className="agent-chips">
         {compareMode && <div className="variant-tabs" role="tablist" aria-label={tr('对比方案','Variants')}>{['A', 'B'].map((key) => <button key={key} role="tab" aria-selected={activeVariant === key} className={activeVariant === key ? 'selected' : ''} onClick={() => { setActiveVariant(key); setActionOptionsOpen(false); }}>{key}</button>)}</div>}
         <button className={`agent-chip runner ${panel === 'runner' ? 'active' : ''}`} title={tr('执行器','Agent')} onClick={(event) => toggleOptions('runner', event)}><RunnerMark id={runnerNow} size="xs" /><span>{runnerLabel}</span><i>⌄</i></button>
-        <button className={`agent-chip dir ${panel === 'dir' ? 'active' : ''}`} title={`${tr('工作目录','Working directory')}: ${effectiveDirectory || tr('使用 Wendaflow 默认目录','Use Wendaflow default directory')}`} onClick={(event) => toggleOptions('dir', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg><span>{chipDirectory}</span>{instructionLabel && <em className="chip-note">· {instructionLabel}</em>}</button>
+        <button className={`agent-chip dir ${panel === 'dir' ? 'active' : ''}`} title={`${tr('工作目录','Working directory')}: ${effectiveDirectory || tr('无工作目录 · 在独立空白空间运行','No working folder — runs in an isolated empty scratch space')}`} onClick={(event) => toggleOptions('dir', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg><span>{chipDirectory}</span>{instructionLabel && <em className="chip-note">· {instructionLabel}</em>}</button>
         <button className={`agent-chip ${chipPermission.danger ? 'danger' : ''} ${panel === 'perm' ? 'active' : ''}`} title={tr('权限','Permissions')} onClick={(event) => toggleOptions('perm', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 3.6v3.7c0 3-2 5.3-5 6.9-3-1.6-5-3.9-5-6.9V3.6z" /></svg><span>{chipPermission.label}</span></button>
         <button className={`agent-chip model-chip ${panel === 'model' ? 'active' : ''}`} title={tr('模型','Model')} onClick={(event) => toggleOptions('model', event)}><span>{chipModel}</span><i>⌄</i></button>
         {runnerNow !== 'deepseek' && <button className={`agent-chip plan ${planFirst ? 'active' : ''}`} title={tr('先只读分析并给出计划，你确认后再执行','Analyze read-only and propose a plan first; run it only after you confirm')} aria-pressed={planFirst} aria-label={tr('先出计划','Plan first')} onClick={() => setPlanFirst((value) => !value)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6" /></svg><span>{tr('先出计划','Plan first')}</span></button>}
@@ -5744,7 +5769,7 @@ function App() {
         {panel === 'add' && <div className="pop-menu" role="menu">
           <button role="menuitem" onClick={() => { setActionOptionsOpen(false); attachmentRef.current?.click(); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg><span>{tr('文件和图片','Files and images')}</span></button>
           <button role="menuitem" onClick={(event) => { event.stopPropagation(); setPopLeft(0); setActionOptionsOpen('dir'); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg><span>{tr('工作目录','Working directory')}</span><em>{chipDirectory}</em></button>
-          <button role="menuitem" onClick={() => insertTrigger('@')}><b className="pop-glyph">@</b><span>{tr('引用文件','Mention a file')}</span></button>
+          <button role="menuitem" onClick={(event) => { if (!effectiveDirectory) { event.stopPropagation(); setPopLeft(0); setActionOptionsOpen('dir'); return; } insertTrigger('@'); }}><b className="pop-glyph">@</b><span>{tr('引用文件','Mention a file')}</span>{!effectiveDirectory && <em>{tr('先选目录','Pick folder')}</em>}</button>
           {runnerNow === 'pi' && <>
             <button role="menuitem" onClick={() => insertTrigger('/')}><b className="pop-glyph">/</b><span>{tr('命令和技能','Commands and skills')}</span></button>
             <button role="menuitem" onClick={() => insertTrigger('!')}><b className="pop-glyph">!</b><span>{tr('直接运行命令','Run a command')}</span></button>
@@ -5762,21 +5787,106 @@ function App() {
           </>}
           <button className="pop-link" onClick={() => { setActionOptionsOpen(false); openAgentSettings(); }}>{runnerNow === 'pi' ? tr('Pi 设置…','Pi settings…') : tr('配置执行器…','Set up an agent…')}</button>
         </div>}
-        {panel === 'dir' && <>
-          <div className="pop-dir-current"><small>{tr('工作目录','Working directory')}</small><code title={effectiveDirectory}>{effectiveDirectory || tr('使用 Wendaflow 默认目录','Use Wendaflow default directory')}</code></div>
-          <div className="pop-dir-actions"><button className="primary" onClick={() => pickWorkspaceDirectory(true)}>{tr('选择文件夹','Choose folder')}</button>{actionWorkspace && <button onClick={() => { setActionWorkspace(''); setWorkspaceError(''); }}>{tr('使用画布目录','Use canvas directory')}</button>}</div>
-          <div className="workspace-path"><input value={workspaceDraft} onChange={(event) => { setWorkspaceDraft(event.target.value); setWorkspaceError(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void applyTypedWorkspace(); } }} placeholder={tr('或直接输入文件夹路径，按回车确认','Or type a folder path and press Enter')} aria-label={tr('工作目录路径','Working directory path')} spellCheck={false} />{workspaceError && <p role="alert">{workspaceError}</p>}</div>
-          <div className="pop-dir-more">
-            {projectInstructions.length > 0 && (
-              <details>
-                <summary>{tr('智能体会读取的项目说明', 'Project instructions the agent reads')} · {projectInstructions.length}</summary>
-                {projectInstructions.map((file) => <div key={file.path} className="pop-instruction"><b title={file.path}>{file.name}</b><small>{file.scope === 'global' ? tr('Pi 全局', 'Pi global') : file.scope === 'folder' ? tr('此目录', 'This folder') : tr('上级目录', 'Parent folder')} · {(file.bytes / 1024).toFixed(1)} KB</small><pre>{file.head}</pre></div>)}
-              </details>
-            )}
-            {folderSettings[effectiveFolder] && <button className="pop-link" onClick={() => forgetFolder(effectiveFolder)}>{tr('忘记这个目录的执行器设置', "Forget this folder's agent settings")}</button>}
-            {effectiveFolder && !folderSettings[effectiveFolder] && <small className="pop-hint">{tr('在这里改的执行器、模型、权限会记在这个目录上。', 'Agent, model and permission changes made here are remembered for this folder.')}</small>}
-          </div>
-        </>}
+        {panel === 'dir' && (() => {
+          const recentList = [...new Set([
+            ...recentWorkspaces,
+            ...(workspaceConfig?.defaultWorkspace ? [workspaceConfig.defaultWorkspace] : []),
+            ...Object.keys(folderSettings || {}),
+          ])].filter((dir) => dir && dir !== effectiveDirectory).slice(0, 4);
+          const shortFolderName = (dir) => dir.split(/[\\/]/).filter(Boolean).pop() || dir;
+          const selectNoFolder = () => {
+            setActionWorkspace(NO_WORKSPACE);
+            setWorkspaceError('');
+            if (activeCanvas?.workspace) setCanvases((items) => items.map((canvas) => canvas.id === activeCanvasId ? { ...canvas, workspace: '' } : canvas));
+            setActionOptionsOpen(false);
+          };
+          return (
+            <div className="dir-pop">
+              <div className="dir-head">
+                <small>{tr('工作目录','Working directory')}</small>
+                {effectiveDirectory && (
+                  <button type="button" className="dir-head-btn" title={tr('打开文件夹','Open folder')} aria-label={tr('打开文件夹','Open folder')} onClick={() => void openWorkspaceDirectory(effectiveDirectory)}>
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5H4a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 4 13.5h7a1.5 1.5 0 0 0 1.5-1.5V9.5M9.5 2.5h4v4M13.3 2.7 7.5 8.5" /></svg>
+                  </button>
+                )}
+              </div>
+              <div className="dir-list" role="radiogroup" aria-label={tr('工作目录','Working directory')}>
+                <button type="button" role="radio" aria-checked={!effectiveDirectory} className={`dir-option ${!effectiveDirectory ? 'selected' : ''}`} onClick={selectNoFolder}>
+                  <span className="dir-ico" aria-hidden="true">
+                    <svg viewBox="0 0 16 16"><path d="M8 2.4c.45 2.85 1.75 4.15 4.6 4.6-2.85.45-4.15 1.75-4.6 4.6-.45-2.85-1.75-4.15-4.6-4.6 2.85-.45 4.15-1.75 4.6-4.6z" /></svg>
+                  </span>
+                  <span className="dir-copy">
+                    <b>{tr('无工作目录','No working folder')}</b>
+                    <em>{tr('独立空白空间，不触碰本地文件',"Isolated empty space, won't touch local files")}</em>
+                  </span>
+                  <i className="dir-check" aria-hidden="true">✓</i>
+                </button>
+                {effectiveDirectory ? (
+                  <div role="radio" aria-checked="true" tabIndex={0} className="dir-option selected" onClick={() => pickWorkspaceDirectory(true)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pickWorkspaceDirectory(true); } }}>
+                    <span className="dir-ico" aria-hidden="true">
+                      <svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
+                    </span>
+                    <span className="dir-copy">
+                      <b>{shortFolderName(effectiveDirectory)}</b>
+                      <em className="mono" title={effectiveDirectory}>{effectiveDirectory}</em>
+                    </span>
+                    <button type="button" className="dir-swap" onClick={(event) => { event.stopPropagation(); pickWorkspaceDirectory(true); }}>{tr('更换','Change')}</button>
+                    <i className="dir-check" aria-hidden="true">✓</i>
+                  </div>
+                ) : (
+                  <button type="button" role="radio" aria-checked="false" className="dir-option" onClick={() => pickWorkspaceDirectory(true)}>
+                    <span className="dir-ico" aria-hidden="true">
+                      <svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
+                    </span>
+                    <span className="dir-copy">
+                      <b>{tr('选择本地文件夹…','Choose a local folder…')}</b>
+                      <em>{tr('绑定项目目录以读写和 @ 引用文件','Bind a project folder to edit and @ mention files')}</em>
+                    </span>
+                    <i className="dir-chev" aria-hidden="true">›</i>
+                  </button>
+                )}
+              </div>
+              {recentList.length > 0 && (
+                <div className="dir-recent">
+                  <small>{tr('最近使用','Recent folders')}</small>
+                  {recentList.map((dir) => (
+                    <button key={dir} type="button" className="dir-recent-row" title={dir} onClick={() => { setActionWorkspace(dir); rememberRecentWorkspace(dir); setWorkspaceError(''); setActionOptionsOpen(false); }}>
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
+                      <b>{shortFolderName(dir)}</b>
+                      <span>{dir}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="dir-path-box">
+                <div className={`dir-path-field ${workspaceError ? 'error' : ''}`}>
+                  <svg className="dir-path-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 4.5 7 8l-3.5 3.5M8 11.5h4.5" /></svg>
+                  <input value={workspaceDraft} onChange={(event) => { setWorkspaceDraft(event.target.value); setWorkspaceError(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void applyTypedWorkspace(); } }} placeholder={tr('输入路径，如 ~/Projects/…','Enter path, e.g. ~/Projects/…')} aria-label={tr('工作目录路径','Working directory path')} spellCheck={false} />
+                  <button type="button" className={`dir-path-go ${workspaceDraft.trim() ? 'ready' : ''}`} disabled={!workspaceDraft.trim()} aria-label={tr('确认路径','Confirm folder path')} title={tr('确认路径','Confirm folder path')} onClick={() => void applyTypedWorkspace()}>
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 4v4a2 2 0 0 1-2 2H4M6.5 7.5 4 10l2.5 2.5" /></svg>
+                  </button>
+                </div>
+                {workspaceError && <p className="dir-path-err" role="alert">{workspaceError}</p>}
+              </div>
+              {((effectiveDirectory && projectInstructions.length > 0) || workspaceConfig?.defaultWorkspace || (effectiveFolder && folderSettings[effectiveFolder])) && (
+                <div className="dir-footer">
+                  {effectiveDirectory && projectInstructions.length > 0 && (
+                    <details className="dir-instructions">
+                      <summary>{tr('智能体会读取的项目说明', 'Project instructions the agent reads')} · {projectInstructions.length}</summary>
+                      {projectInstructions.map((file) => <div key={file.path} className="pop-instruction"><b title={file.path}>{file.name}</b><small>{file.scope === 'global' ? tr('Pi 全局', 'Pi global') : file.scope === 'folder' ? tr('此目录', 'This folder') : tr('上级目录', 'Parent folder')} · {(file.bytes / 1024).toFixed(1)} KB</small><pre>{file.head}</pre></div>)}
+                    </details>
+                  )}
+                  {workspaceConfig?.defaultWorkspace && (
+                    <button type="button" className="dir-foot-link" onClick={async () => { const err = await saveDefaultWorkspace(''); if (err) { setWorkspaceError(err); return; } setActionWorkspace(''); setWorkspaceError(''); notify(tr('已改为默认无工作目录','Default changed to no working folder')); }}>{tr('清除默认工作目录（以后默认不选）','Clear default folder (default to none)')}</button>
+                  )}
+                  {effectiveFolder && folderSettings[effectiveFolder] && (
+                    <button type="button" className="dir-foot-link" onClick={() => forgetFolder(effectiveFolder)}>{tr('忘记这个目录的执行器设置', "Forget this folder's agent settings")}</button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>}
     </div>;
   }
@@ -5974,7 +6084,7 @@ function App() {
   const cardRuntime=useRef(null);
   const liveCardActions=useRef(null);
   function openPiHistory(node) { setPiHistoryNode(node); }
-  const piCardWorkspace = (node) => node.actionWorkspace || node.execution?.workspace || activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || '';
+  const piCardWorkspace = (node) => node.actionNoWorkspace ? '' : (node.actionWorkspace || node.execution?.workspace || activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || '');
   // Compact a finished Pi card's session in place, so the next card continuing it starts from a summary.
   async function compactPiSession(node) {
     notify(tr('正在压缩会话…','Compacting the session…'));
@@ -6396,7 +6506,7 @@ function App() {
             {contextInspectorOpen && <div className="context-inspector"><header><strong>{tr("发送前上下文检查器","Pre-send context inspector")}</strong><span>{tr("点击节点可临时排除","Click a node to exclude it temporarily")}</span></header><p className="context-summary">{tr(`当前将发送 ${contextPlan(nodes, branchSource.id, [...excludedContextIds], pendingContextRelations).length} 条上下文；已排除 ${excludedContextIds.size} 条。排除节点会同时移除它携带的附件，但不会删除画布上的关系。`,`Sending ${contextPlan(nodes, branchSource.id, [...excludedContextIds], pendingContextRelations).length} context nodes; ${excludedContextIds.size} excluded. Excluding a node also excludes its attachments, without deleting any links.`)}</p><div>{contextPlan(nodes, branchSource.id, [], pendingContextRelations).map(({ node, relation }, index) => { const excluded = excludedContextIds.has(node.id); const fileCount = (node.attachments || []).length; return <button key={node.id} className={excluded ? 'excluded' : ''} onClick={() => setExcludedContextIds((current) => { const next = new Set(current); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next; })}><i>{excluded ? '−' : index + 1}</i><span><strong>{node.title}</strong><small>{relation === 'merge' ? tr('合并上下文',"Merged context") : relation === 'reference' ? tr('引用上下文',"Referenced context") : node.type === 'thought' ? tr('想法背景',"Idea background") : tr('继承上下文',"Inherited context")}</small></span>{fileCount > 0 && <em>{tr(`${fileCount} 个附件`,`${fileCount} attachments`)}</em>}</button>; })}</div></div>}
             {renderPiRunningStrip(branchSource)}
             <button type="button" className={`mobile-composer-plus ${mobileComposerToolsOpen ? 'open' : ''}`} aria-label={say('更多输入选项','More composer options')} aria-expanded={mobileComposerToolsOpen} onClick={() => setMobileComposerToolsOpen((v) => !v)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
-            <SuggestTextarea value={draft} onChange={setDraft} onSubmit={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'followUp') : createBranch} onModSubmit={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'steer') : undefined} placeholder={comfyPlugin.active ? comfyPlugin.placeholder : aiControlPlugin.active ? aiControlPlugin.placeholder : debatePlugin.active ? debatePlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，新节点会接在画布右侧……','Describe the diagram; new cards are added to the right…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' && actionRunner === 'pi' ? (runningPiSource(branchSource) ? tr('给正在运行的 Pi 补充指令：回车排队，⌘/Ctrl+回车立即引导','Tell the running Pi more: Enter queues, Cmd/Ctrl+Enter steers now') : tr('让 Pi 接着做什么……','What should Pi do next…') + '  ' + tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command')) : tr('沿着这个节点继续思考，或交给 AI 执行……','Continue from this node, or ask AI to act…')} {...suggestProps} />
+            <SuggestTextarea value={draft} onChange={setDraft} onSubmit={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'followUp') : createBranch} onModSubmit={runningPiSource(branchSource) ? () => void sendToRunningPi(branchSource, 'steer') : undefined} placeholder={comfyPlugin.active ? comfyPlugin.placeholder : aiControlPlugin.active ? aiControlPlugin.placeholder : debatePlugin.active ? debatePlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，新节点会接在画布右侧……','Describe the diagram; new cards are added to the right…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' && actionRunner === 'pi' ? (runningPiSource(branchSource) ? tr('给正在运行的 Pi 补充指令：回车排队，⌘/Ctrl+回车立即引导','Tell the running Pi more: Enter queues, Cmd/Ctrl+Enter steers now') : tr('让 Pi 接着做什么……','What should Pi do next…') + '  ' + (effectiveFolder ? tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command') : tr('/ 命令和技能 · ! 直接运行命令', '/ commands and skills · ! run a command'))) : tr('沿着这个节点继续思考，或交给 AI 执行……','Continue from this node, or ask AI to act…')} {...suggestProps} />
             {!!attachments.length && <div className="attachment-chips">{attachments.map((item) => <button key={item.id} onClick={() => setAttachments((current) => current.filter((attachment) => attachment.id !== item.id))}>{item.name}<span>×</span></button>)}</div>}
             <div className="composer-bottom"><button className="attach-button" aria-label={copy.attach} title={copy.attach} onClick={() => attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg></button><input ref={attachmentRef} type="file" multiple hidden onChange={addAttachments} />
               {(nodeType === 'conversation' || nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active) && renderConversationControls()}
@@ -6456,7 +6566,7 @@ function App() {
             </div>
           </section>
         )}
-        {!quickThought && (!nodes.length || rootComposerOpen) && <section className={`composer branching empty-composer root-composer ${rootComposerClosing ? 'closing' : ''} ${composerFileDragActive ? 'file-drag-active' : ''} ${mobileComposerToolsOpen ? 'mobile-tools-open' : ''}`} data-drop-label={copy.dropChat} aria-label={tr("创建新的起点","Create a starting point")} onDragEnter={handleComposerDragEnter} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={handleComposerDrop}>{(nodes.length > 0 || nodeType !== 'conversation' || comfyPlugin.active || aiControlPlugin.active || debatePlugin.active) && <div className="mobile-composer-bar"><span className="mobile-composer-context">{comfyPlugin.active ? 'ComfyUI' : aiControlPlugin.active ? tr('AI 操控','AI Control') : debatePlugin.active ? tr('辩论','Debate') : nodeType === 'thought' ? copy.idea : nodeType === 'draw' ? tr('绘图','Draw') : nodeType === 'action' ? copy.action : say('新起点','New start')}</span>{!!nodes.length && <button type="button" className="mobile-composer-dismiss" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div>}<div className="composer-context-row">{renderModeSwitch()}<div className="composer-context">{nodes.length ? (tr('新起点 · 不继承任何上下文','New starting point · No inherited context')) : copy.newCanvas}</div>{renderPiSessionPills(null)}{!!nodes.length && <button className="composer-close" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div><button type="button" className={`mobile-composer-plus ${mobileComposerToolsOpen ? 'open' : ''}`} aria-label={say('更多输入选项','More composer options')} aria-expanded={mobileComposerToolsOpen} onClick={() => setMobileComposerToolsOpen((v) => !v)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button><SuggestTextarea autoFocus={typeof window === 'undefined' || window.innerWidth > 700} value={draft} onChange={setDraft} onSubmit={createFirstNode} placeholder={comfyPlugin.active ? comfyPlugin.placeholder : aiControlPlugin.active ? aiControlPlugin.placeholder : debatePlugin.active ? debatePlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，例如：画出这个程序的原理图……','Describe the diagram, e.g. the architecture of this app…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' ? (enabledAgents.length ? tr(`描述要交给${AGENT_LABELS[actionRunner] || actionRunner}的任务……`,`Describe the task for ${AGENT_LABELS[actionRunner] || actionRunner}…`) + (actionRunner === 'pi' ? '  ' + tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command') : '') : tr('先在 设置 → 行动模式 里启用一个执行器','Enable an agent in Settings → Action mode first')) : nodeType === 'thought' ? copy.ideaHint : copy.rootHint} {...suggestProps} />{!!attachments.length && <div className="attachment-chips">{attachments.map((item) => <button key={item.id} onClick={() => setAttachments((current) => current.filter((attachment) => attachment.id !== item.id))}>{item.name}<span>×</span></button>)}</div>}<div className="composer-bottom"><button className="attach-button" aria-label={copy.attach} title={copy.attach} onClick={() => attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg></button><input ref={attachmentRef} type="file" multiple hidden onChange={addAttachments} />{(nodeType === 'conversation' || nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active) && renderConversationControls()}{debatePlugin.active && debatePlugin.renderComposerControls()}{comfyPlugin.active && comfyPlugin.renderComposerControls()}{nodeType === 'action' && renderActionRunnerControls()}<span className="shortcut">{copy.shortcut}</span><button className="send-button" aria-label={tr("发送","Send")} disabled={!(drawBusy && (nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active)) && !draft.trim() && !attachments.length} onClick={createFirstNode}>{drawBusy && (nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active) ? '■' : '↑'}</button></div></section>}
+        {!quickThought && (!nodes.length || rootComposerOpen) && <section className={`composer branching empty-composer root-composer ${rootComposerClosing ? 'closing' : ''} ${composerFileDragActive ? 'file-drag-active' : ''} ${mobileComposerToolsOpen ? 'mobile-tools-open' : ''}`} data-drop-label={copy.dropChat} aria-label={tr("创建新的起点","Create a starting point")} onDragEnter={handleComposerDragEnter} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={handleComposerDrop}>{(nodes.length > 0 || nodeType !== 'conversation' || comfyPlugin.active || aiControlPlugin.active || debatePlugin.active) && <div className="mobile-composer-bar"><span className="mobile-composer-context">{comfyPlugin.active ? 'ComfyUI' : aiControlPlugin.active ? tr('AI 操控','AI Control') : debatePlugin.active ? tr('辩论','Debate') : nodeType === 'thought' ? copy.idea : nodeType === 'draw' ? tr('绘图','Draw') : nodeType === 'action' ? copy.action : say('新起点','New start')}</span>{!!nodes.length && <button type="button" className="mobile-composer-dismiss" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div>}<div className="composer-context-row">{renderModeSwitch()}<div className="composer-context">{nodes.length ? (tr('新起点 · 不继承任何上下文','New starting point · No inherited context')) : copy.newCanvas}</div>{renderPiSessionPills(null)}{!!nodes.length && <button className="composer-close" aria-label={tr("取消创建新起点","Cancel new starting point")} onClick={closeRootComposer}>×</button>}</div><button type="button" className={`mobile-composer-plus ${mobileComposerToolsOpen ? 'open' : ''}`} aria-label={say('更多输入选项','More composer options')} aria-expanded={mobileComposerToolsOpen} onClick={() => setMobileComposerToolsOpen((v) => !v)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button><SuggestTextarea autoFocus={typeof window === 'undefined' || window.innerWidth > 700} value={draft} onChange={setDraft} onSubmit={createFirstNode} placeholder={comfyPlugin.active ? comfyPlugin.placeholder : aiControlPlugin.active ? aiControlPlugin.placeholder : debatePlugin.active ? debatePlugin.placeholder : nodeType === 'draw' ? tr('描述要画的图，例如：画出这个程序的原理图……','Describe the diagram, e.g. the architecture of this app…') + (drawThinkingOn ? tr('（思考已开启，会更慢）','(thinking is on, so it is slower)') : '') : nodeType === 'action' ? (enabledAgents.length ? tr(`描述要交给${AGENT_LABELS[actionRunner] || actionRunner}的任务……`,`Describe the task for ${AGENT_LABELS[actionRunner] || actionRunner}…`) + (actionRunner === 'pi' ? '  ' + (effectiveFolder ? tr('@ 引用文件 · / 命令和技能 · ! 直接运行命令', '@ files · / commands and skills · ! run a command') : tr('/ 命令和技能 · ! 直接运行命令', '/ commands and skills · ! run a command')) : '') : tr('先在 设置 → 行动模式 里启用一个执行器','Enable an agent in Settings → Action mode first')) : nodeType === 'thought' ? copy.ideaHint : copy.rootHint} {...suggestProps} />{!!attachments.length && <div className="attachment-chips">{attachments.map((item) => <button key={item.id} onClick={() => setAttachments((current) => current.filter((attachment) => attachment.id !== item.id))}>{item.name}<span>×</span></button>)}</div>}<div className="composer-bottom"><button className="attach-button" aria-label={copy.attach} title={copy.attach} onClick={() => attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg></button><input ref={attachmentRef} type="file" multiple hidden onChange={addAttachments} />{(nodeType === 'conversation' || nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active) && renderConversationControls()}{debatePlugin.active && debatePlugin.renderComposerControls()}{comfyPlugin.active && comfyPlugin.renderComposerControls()}{nodeType === 'action' && renderActionRunnerControls()}<span className="shortcut">{copy.shortcut}</span><button className="send-button" aria-label={tr("发送","Send")} disabled={!(drawBusy && (nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active)) && !draft.trim() && !attachments.length} onClick={createFirstNode}>{drawBusy && (nodeType === 'draw' || aiControlPlugin.active || debatePlugin.active) ? '■' : '↑'}</button></div></section>}
       </main>
 
       {relationDrag && <div className="relation-drag-tip" style={{ left: relationDrag.x + 14, top: relationDrag.y + 14 }}>{relationDrag.quick ? (relationDrag.intent==='cycle'?say('会形成循环，不能连接','Would create a cycle'):relationDrag.intent==='self'?say('不能连接到自己','Cannot connect to itself'):relationDrag.intent==='invalid'?say('请选择想法卡片','Choose an idea card'):relationDrag.intent==='reparent'?(relationDrag.extra?say('松开添加为另一个父节点（原父节点保留；按住 Alt 改为移动分支）','Release to add another parent (keeps current; hold Alt to move branch)'):say('松开将移动分支（替换原父节点）','Release to move branch (replaces current parent)')):relationDrag.intent==='connected'?say('这两个想法已连接','Already connected'):relationDrag.targetId?say('松开建立母子关系','Release to connect parent and child'):quickCopy.connect) : relationDrag.targetId ? tr('松开以选择关系','Release to choose relation') : tr('拖到另一个节点','Drag to another node')}</div>}
@@ -6489,8 +6599,8 @@ function App() {
           window.requestAnimationFrame(() => document.querySelector('.root-composer textarea')?.focus({ preventScroll: true }));
         },
       }} />
-      {piHistoryNode && <PiHistory node={piHistoryNode} workspace={piHistoryNode.actionWorkspace || piHistoryNode.execution?.workspace || activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || ''} command={agentSettings.pi?.command || ''} tr={tr} onFork={(entryId, text) => forkPiAt(piHistoryNode, entryId, text)} onClose={() => setPiHistoryNode(null)} />}
-      {piImportOpen && <Suspense fallback={null}><PiSessionImport tr={tr} workspace={actionWorkspace || activeCanvas?.workspace || workspaceConfig?.defaultWorkspace || ''} onImport={importPiSession} onClose={() => setPiImportOpen(false)} /></Suspense>}
+      {piHistoryNode && <PiHistory node={piHistoryNode} workspace={piCardWorkspace(piHistoryNode)} command={agentSettings.pi?.command || ''} tr={tr} onFork={(entryId, text) => forkPiAt(piHistoryNode, entryId, text)} onClose={() => setPiHistoryNode(null)} />}
+      {piImportOpen && <Suspense fallback={null}><PiSessionImport tr={tr} workspace={effectiveFolder} onImport={importPiSession} onClose={() => setPiImportOpen(false)} /></Suspense>}
       {compareGroupOpen && <Suspense fallback={null}><CompareView cards={nodes.filter((node) => node.compareGroup === compareGroupOpen).sort((x, y) => String(x.variant).localeCompare(String(y.variant)))} tr={tr} runnerLabels={AGENT_LABELS} applyAgentChanges={applyAgentChanges} onClose={() => setCompareGroupOpen(null)} notify={notify} /></Suspense>}
       {editingRelation && (
         <RelationEditorPopover

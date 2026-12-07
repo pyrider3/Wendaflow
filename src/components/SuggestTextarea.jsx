@@ -33,11 +33,12 @@ export function SuggestTextarea({ value, onChange, onSubmit, onModSubmit, placeh
     const timer = window.setTimeout(async () => {
       try {
         if (trigger.kind === "file") {
+          if (!workspace) { if (!cancelled) setItems([]); return; }
           const result = await post("/agents/files", { cwd: workspace, query: trigger.query });
           if (!cancelled) { setItems(result.files.map((file) => ({ value: `@${file}`, label: file.slice(file.lastIndexOf("/") + 1), hint: file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "" }))); setIndex(0); }
         } else {
-          const key = `${piCommand}|${workspace}`;
-          if (commandsCache.current.key !== key) commandsCache.current = { key, list: (await post("/agents/pi/commands", { command: piCommand, cwd: workspace })).commands };
+          const key = `${piCommand}|${workspace || "__none__"}`;
+          if (commandsCache.current.key !== key) commandsCache.current = { key, list: (await post("/agents/pi/commands", { command: piCommand, cwd: workspace, noWorkspace: !workspace })).commands };
           const needle = trigger.query.toLowerCase();
           const list = commandsCache.current.list.filter((item) => item.name.toLowerCase().includes(needle)).slice(0, 30);
           if (!cancelled) { setItems(list.map((item) => ({ value: `/${item.name}`, label: `/${item.name}`, hint: item.description }))); setIndex(0); }
