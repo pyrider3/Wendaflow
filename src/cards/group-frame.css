@@ -573,7 +573,7 @@
   .node.group .group-lock-pill { min-inline-size: 34px; min-block-size: 34px; }
 }
 
-/* Multi-selection bar: inline "Group into section" button */
+/* Multi-selection bar: count pill + inline "Create group frame" / "Delete" actions */
 .multi-selection-bar {
   position: absolute;
   top: 78px;
@@ -582,7 +582,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  pointer-events: auto;
+  pointer-events: none;
 }
 .canvas-hint + .multi-selection-bar {
   top: 116px;
@@ -604,8 +604,32 @@
   box-shadow: 0 6px 18px color-mix(in srgb, var(--sx-text, #101e18) 10%, transparent);
   backdrop-filter: blur(12px);
   pointer-events: none;
+  animation: none;
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  visibility: visible;
+  transition:
+    opacity 0.22s var(--wf-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    translate 0.28s var(--wf-ease-spring, cubic-bezier(0.22, 1.14, 0.36, 1)),
+    scale 0.26s var(--wf-ease-spring, cubic-bezier(0.22, 1.14, 0.36, 1)),
+    visibility 0s linear 0s;
+}
+:root .app-shell .multi-selection-bar .multi-selection-count[hidden] {
+  display: inline-flex;
+  opacity: 0;
+  translate: 0 -8px;
+  scale: 0.94;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.16s ease,
+    translate 0.18s var(--wf-ease-in, cubic-bezier(0.32, 0, 0.67, 0)),
+    scale 0.18s var(--wf-ease-in, cubic-bezier(0.32, 0, 0.67, 0)),
+    visibility 0s linear 0.18s;
 }
 .multi-selection-action {
+  --ms-delay: 35ms;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -620,7 +644,52 @@
   line-height: 1.25;
   cursor: pointer;
   box-shadow: 0 6px 18px rgba(16, 30, 24, .14);
-  animation: panel-in .18s var(--ease-out) both;
+  backdrop-filter: blur(12px);
+  animation: none;
+  opacity: 0;
+  translate: -10px -6px;
+  scale: 0.92;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.16s ease 0s,
+    translate 0.18s var(--wf-ease-in, cubic-bezier(0.32, 0, 0.67, 0)) 0s,
+    scale 0.18s var(--wf-ease-in, cubic-bezier(0.32, 0, 0.67, 0)) 0s,
+    visibility 0s linear 0.18s,
+    transform 0.16s var(--wf-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0s,
+    background-color 0.16s ease 0s,
+    color 0.16s ease 0s,
+    border-color 0.16s ease 0s,
+    box-shadow 0.18s ease 0s;
+}
+.multi-selection-action.is-visible {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 0.24s var(--wf-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) var(--ms-delay),
+    translate 0.3s var(--wf-ease-spring, cubic-bezier(0.22, 1.14, 0.36, 1)) var(--ms-delay),
+    scale 0.28s var(--wf-ease-spring, cubic-bezier(0.22, 1.14, 0.36, 1)) var(--ms-delay),
+    visibility 0s linear 0s,
+    transform 0.16s var(--wf-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0s,
+    background-color 0.16s ease 0s,
+    color 0.16s ease 0s,
+    border-color 0.16s ease 0s,
+    box-shadow 0.18s ease 0s;
+}
+@starting-style {
+  :root .app-shell .multi-selection-bar .multi-selection-count:not([hidden]) {
+    opacity: 0;
+    translate: 0 -8px;
+    scale: 0.94;
+  }
+  .multi-selection-action.is-visible {
+    opacity: 0;
+    translate: -10px -6px;
+    scale: 0.92;
+  }
 }
 .multi-selection-action svg {
   width: 14px;
@@ -632,11 +701,34 @@
   stroke-linejoin: round;
 }
 @media (hover: hover) {
-  .multi-selection-action:hover {
+  .multi-selection-action.is-visible:hover {
     background: var(--sx-accent, #1b7556);
     color: var(--sx-accent-ink, #ffffff);
     border-color: var(--sx-accent, #1b7556);
+    box-shadow: 0 10px 24px color-mix(in srgb, var(--sx-accent, #1b7556) 24%, rgba(16, 30, 24, .12));
+    transform: translateY(-1px);
   }
+}
+.multi-selection-action.danger {
+  --ms-delay: 75ms;
+  border-color: color-mix(in oklab, var(--sx-danger, #c4503f) 38%, var(--sx-line, #cbd8d0));
+  background: color-mix(in srgb, var(--sx-danger, #c4503f) 10%, var(--sx-bg, #ffffff));
+  color: var(--sx-danger, #b84239);
+}
+@media (hover: hover) {
+  .multi-selection-action.danger.is-visible:hover {
+    background: var(--sx-danger, #c4503f);
+    color: #ffffff;
+    border-color: var(--sx-danger, #c4503f);
+    box-shadow: 0 10px 24px color-mix(in srgb, var(--sx-danger, #c4503f) 26%, rgba(16, 30, 24, .12));
+    transform: translateY(-1px);
+  }
+}
+.multi-selection-action.is-visible:active {
+  transform: scale(0.96);
+}
+.multi-selection-action.danger:focus-visible {
+  outline-color: var(--sx-danger, #c4503f);
 }
 .multi-selection-action:focus-visible {
   outline: 2px solid var(--sx-accent, #1b7556);
@@ -709,8 +801,23 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .node.group > .group-toolbar,
-  .multi-selection-action { animation: none; }
+  .node.group > .group-toolbar { animation: none; }
+  :root .app-shell .multi-selection-bar .multi-selection-count,
+  :root .app-shell .multi-selection-bar .multi-selection-count[hidden],
+  .multi-selection-action,
+  .multi-selection-action.is-visible {
+    translate: none;
+    scale: none;
+    transition-duration: 0.1s;
+    transition-delay: 0s;
+  }
+  @starting-style {
+    :root .app-shell .multi-selection-bar .multi-selection-count:not([hidden]),
+    .multi-selection-action.is-visible {
+      translate: none;
+      scale: none;
+    }
+  }
 }
 
 @media (forced-colors: active) {

@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useRef, useState } from "react";
+import { useExitAnimation } from "../components/useExitAnimation.js";
 import {
   DEFAULT_GROUP_HEIGHT,
   DEFAULT_GROUP_WIDTH,
@@ -82,6 +83,7 @@ function GroupMiniToolbar({
   tr,
 }) {
   const barRef = useRef(null);
+  useExitAnimation(barRef, { inPlace: true, duration: 150, to: "translateY(4px) scale(.96)" });
   const collapsed = Boolean(node.collapsed);
   const locked = Boolean(node.locked);
   const autoFit = Boolean(node.autoFit);

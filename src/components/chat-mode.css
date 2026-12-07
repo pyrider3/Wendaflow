@@ -1279,6 +1279,11 @@
   animation: cm-pulse 1s ease-in-out infinite;
 }
 
+@keyframes cm-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.42; transform: scale(0.84); }
+}
+
 .cm-action-status-dot.failed,
 .cm-action-status-dot.stopped {
   background: var(--sx-danger, #b84239);
@@ -1291,6 +1296,17 @@
   color: var(--sx-muted, #66746c);
   font-size: 11.5px;
   font-weight: 540;
+}
+
+.cm-action-status-pill.running {
+  background: color-mix(in srgb, var(--sx-accent, #4f63e7) 12%, transparent);
+  color: var(--sx-accent, #4f63e7);
+}
+
+.cm-action-status-pill.failed,
+.cm-action-status-pill.stopped {
+  background: color-mix(in srgb, var(--sx-danger, #c4503f) 12%, transparent);
+  color: var(--sx-danger, #b84239);
 }
 
 .cm-action-cwd {

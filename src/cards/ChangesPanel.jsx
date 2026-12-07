@@ -29,9 +29,13 @@ export function ChangesPanel({ node, tr, applyAgentChanges }) {
   const changes = node.execution?.changes;
   const jobId = node.execution?.jobId;
   const isolated = node.actionIsolated === true;
-  if (!changes || !jobId || node.status === "running") return null;
+  if (!changes || !jobId || node.status === "running" || node.status === "failed" || node.status === "stopped") return null;
 
   if (!changes.available) {
+    if (changes.reason === "too-large") {
+      const touchedWorkspace = (node.execution?.events || []).some((ev) => ev?.type === "file" || ["edit", "write", "bash"].includes(ev?.meta?.tool));
+      if (!touchedWorkspace) return null;
+    }
     const reasons = { discarded: tr("这次隔离运行的结果已丢弃。", "The result of this isolated run was discarded."), "too-large": tr("工作目录太大，没有记录文件快照，所以无法显示改动或撤销。", "The working folder is too large to snapshot, so changes cannot be shown or undone."), expired: tr("这次运行的文件快照已过期。", "The file snapshot for this run has expired.") };
     return reasons[changes.reason] ? <p className="changes-note" onPointerDown={(event) => event.stopPropagation()}>{reasons[changes.reason]}</p> : null;
   }

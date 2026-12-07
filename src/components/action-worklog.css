@@ -1,0 +1,422 @@
+/* Codex-style minimal vertical execution timeline for Action Mode (Chat Mode + Canvas Cards). */
+.node-kind-runner {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.node.action > .relation-handle {
+  left: -11px;
+}
+
+.aw-root {
+  margin: 4px 0 10px;
+  min-width: 0;
+}
+
+.aw-card {
+  margin: 8px 0 4px;
+  opacity: calc(1 - var(--semantic, 0));
+  transition: opacity 0.28s var(--ease-out, ease);
+}
+
+.node.preview-reserve .aw-root,
+.node.inline-editing > .aw-root {
+  display: none;
+}
+
+.aw-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 4px 8px 4px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sx-muted, #697870);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+
+.aw-card .aw-trigger {
+  font-size: 11px;
+  padding: 3px 6px 3px 1px;
+}
+
+.aw-trigger:hover {
+  color: var(--sx-text, #1d2822);
+  background: color-mix(in srgb, var(--sx-text, #1d2822) 5%, transparent);
+}
+
+.aw-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sx-muted, #697870) 60%, transparent);
+}
+
+.aw-dot.pulse {
+  background: var(--sx-accent, #4f63e7);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sx-accent, #4f63e7) 22%, transparent);
+  animation: aw-pulse 1.3s ease-in-out infinite;
+}
+
+.aw-dot.err {
+  background: var(--sx-danger, #c4503f);
+}
+
+.aw-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-summary.shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--sx-muted, #697870) 0%,
+    var(--sx-text, #1d2822) 45%,
+    var(--sx-muted, #697870) 90%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: aw-shimmer 2s linear infinite;
+}
+
+.aw-timer {
+  flex: none;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+.aw-chevron {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.65;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+
+.aw-root.is-open .aw-chevron {
+  transform: rotate(90deg);
+  opacity: 0.9;
+}
+
+.aw-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+}
+
+.aw-root.is-open .aw-collapse {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.aw-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.aw-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 4px 0 4px 4px;
+  padding: 2px 0 2px 14px;
+  border-left: 1.5px solid color-mix(in srgb, var(--sx-text, #1d2822) 13%, transparent);
+  max-height: 290px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+
+.aw-card .aw-timeline {
+  max-height: 220px;
+  padding-left: 11px;
+  gap: 4px;
+}
+
+.aw-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--sx-muted, #697870);
+}
+
+.aw-card .aw-step {
+  font-size: 11px;
+}
+
+.aw-step-tool,
+.aw-step-thinking {
+  flex-direction: column;
+  gap: 3px;
+}
+
+.aw-step-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  list-style: none;
+}
+
+.aw-step-thinking > summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.aw-step-thinking > summary::-webkit-details-marker {
+  display: none;
+}
+
+.aw-step-ico {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: var(--sx-muted, #697870);
+  opacity: 0.85;
+}
+
+.aw-step-ico svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.aw-step-ico.thinking {
+  color: var(--sx-accent, #5b69e6);
+}
+
+.aw-step-ico.thinking svg {
+  fill: currentColor;
+  stroke: none;
+}
+
+.aw-step-ico.edit,
+.aw-step-ico.write {
+  color: #2f9e62;
+}
+
+.aw-step-ico.bash {
+  color: #c98624;
+}
+
+.aw-step-ico.error {
+  color: var(--sx-danger, #c4503f);
+}
+
+.aw-verb {
+  flex: none;
+  color: var(--sx-text, #1d2822);
+  font-weight: 540;
+}
+
+.aw-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sx-text, #1d2822) 5%, transparent);
+  color: var(--sx-text, #1d2822);
+  font: 500 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.aw-card .aw-target {
+  font-size: 10px;
+}
+
+.aw-step-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.aw-step-error .aw-step-body {
+  color: var(--sx-danger, #b84239);
+}
+
+.aw-step-label {
+  flex: none;
+  color: var(--sx-text, #1d2822);
+  font-weight: 520;
+}
+
+.aw-step-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-style: italic;
+  opacity: 0.72;
+}
+
+.aw-thought-text {
+  margin: 2px 0 4px 22px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--sx-text, #1d2822) 4%, transparent);
+  color: var(--sx-muted, #697870);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.aw-pill {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 560;
+}
+
+.aw-pill.running {
+  color: var(--sx-accent, #4f63e7);
+}
+
+.aw-pill.error {
+  background: color-mix(in srgb, #c4503f 14%, transparent);
+  color: #c4503f;
+}
+
+.aw-diff {
+  flex: none;
+  display: inline-flex;
+  gap: 5px;
+  font: 600 11px ui-monospace, monospace;
+}
+
+.aw-diff ins {
+  color: #2f9e62;
+  text-decoration: none;
+}
+
+.aw-diff del {
+  color: #c4503f;
+  text-decoration: none;
+}
+
+.aw-count {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sx-text, #1d2822) 8%, transparent);
+  color: var(--sx-muted, #697870);
+  font: 600 10.5px/1.6 ui-monospace, monospace;
+}
+
+.aw-output,
+.aw-raw-terminal {
+  width: 100%;
+  margin: 1px 0 2px;
+}
+
+.aw-output {
+  padding-left: 22px;
+  box-sizing: border-box;
+}
+
+.aw-output summary,
+.aw-raw-terminal summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--sx-muted, #697870);
+  opacity: 0.78;
+  user-select: none;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+
+.aw-output summary:hover,
+.aw-raw-terminal summary:hover {
+  opacity: 1;
+  color: var(--sx-text, #1d2822);
+}
+
+.aw-output pre,
+.aw-raw-terminal pre {
+  margin: 5px 0 2px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--sx-text, #1d2822) 6%, transparent);
+  color: var(--sx-text, #1d2822);
+  font: 11px/1.48 ui-monospace, SFMono-Regular, Menlo, monospace;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.aw-raw-terminal {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed color-mix(in srgb, var(--sx-text, #1d2822) 10%, transparent);
+}
+
+/* Clean Codex-style error callout for failed action runs in Chat Mode */
+.cm-action-error {
+  margin: 6px 0 4px;
+  padding: 10px 13px;
+  border: 1px solid color-mix(in srgb, var(--sx-danger, #c4503f) 28%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sx-danger, #c4503f) 7%, transparent);
+  color: var(--sx-danger, #b84239);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@keyframes aw-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.86); }
+}
+
+@keyframes aw-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aw-dot.pulse,
+  .aw-summary.shimmer { animation: none !important; }
+  .aw-summary.shimmer { color: var(--sx-text); background: none; }
+  .aw-collapse { transition: opacity 0.12s ease !important; }
+}

@@ -3,11 +3,11 @@ import { buildThread, listThreads, newestLeaf, threadMessage } from "../canvas/t
 import { AgentControls } from "../cards/AgentControls.jsx";
 import { ChangesPanel } from "../cards/ChangesPanel.jsx";
 import { UsageLine } from "../cards/UsageLine.jsx";
-import { ToolEvent } from "../cards/ToolEvent.jsx";
-import { ActivityIcon } from "../cards/ActivityIcon.jsx";
 import { PlanReady } from "../cards/CardContent.jsx";
+import { ActionWorklog } from "./ActionWorklog.jsx";
 import { BrandMark } from "./BrandMark.jsx";
 import { ContextMenu } from "./ContextMenu.jsx";
+import { RunnerMark } from "./ModelMenu.jsx";
 import { RichMarkdown } from "./RichMarkdown.jsx";
 import { SuggestTextarea } from "./SuggestTextarea.jsx";
 import { useExitAnimation } from "./useExitAnimation.js";
@@ -161,7 +161,9 @@ const ChatTurn = memo(function ChatTurn({
   const pendingCount = isAction ? (node.execution?.pending || []).length : 0;
 
   useEffect(() => {
-    if (isAction && node.status === "running") setFeedOpen(true);
+    if (!isAction) return;
+    if (node.status === "running") setFeedOpen(true);
+    else if (node.status === "done" || node.status === "failed") setFeedOpen(false);
   }, [isAction, node.status]);
 
   const handleCopy = () => {
@@ -225,9 +227,13 @@ const ChatTurn = memo(function ChatTurn({
 
         {isAction && (
           <div className="cm-action-header">
-            <span className={`cm-action-status-dot ${pendingCount > 0 ? "waiting" : node.status || "done"}`} aria-hidden="true" />
+            {node.actionRunner ? (
+              <RunnerMark id={node.actionRunner} size="sm" />
+            ) : (
+              <span className={`cm-action-status-dot ${pendingCount > 0 ? "waiting" : node.status || "done"}`} aria-hidden="true" />
+            )}
             <strong>{node.model || tr("执行代理", "Agent")}</strong>
-            {status && <span className="cm-action-status-pill">{pendingCount > 0 ? tr("等你批准", "Needs approval") : status}</span>}
+            {status && <span className={`cm-action-status-pill ${node.status || ""}`}>{pendingCount > 0 ? tr("等你批准", "Needs approval") : status}</span>}
             {node.actionWorkspace && (
               <code className="cm-action-cwd" title={node.actionWorkspace}>
                 {node.actionWorkspace.split(/[\\/]/).filter(Boolean).pop() || node.actionWorkspace}
@@ -249,62 +255,17 @@ const ChatTurn = memo(function ChatTurn({
           </div>
         )}
 
-        {isAction && liveEvents.length > 0 && (
-          <section className={`action-live-feed cm-action-feed ${feedOpen ? "" : "collapsed"}`}>
-            <header>
-              <button
-                type="button"
-                className="activity-toggle"
-                aria-expanded={feedOpen}
-                onClick={() => setFeedOpen((v) => !v)}
-              >
-                <span>{tr("行动动态", "Action activity")}</span>
-                <small>
-                  {!feedOpen
-                    ? tr(`${liveEvents.length} 条记录 · 已折叠`, `${liveEvents.length} entries · collapsed`)
-                    : node.status === "running"
-                      ? tr("实时更新", "Live updates")
-                      : tr("执行记录", "Execution record")}
-                </small>
-                <i>⌄</i>
-              </button>
-            </header>
-            <div>
-              {liveEvents.filter((event) => event.type !== "config").map((event) => event.meta?.tool ? (
-                <ToolEvent key={event.id} event={event} tr={tr} />
-              ) : event.type === "status" ? (
-                <p key={event.id} className="activity-status">{event.text}</p>
-              ) : (
-                <article key={event.id} className={event.type}>
-                  <ActivityIcon kind={["thinking", "message", "user", "file", "stderr", "command"].includes(event.type) ? (event.type === "command" ? "bash" : event.type) : "status"} />
-                  <span>
-                    <strong>
-                      {event.type === "thinking"
-                        ? tr("正在思考", "Thinking")
-                        : event.type === "command"
-                          ? tr("运行命令", "Running command")
-                          : event.type === "file"
-                            ? tr("修改文件", "Changing files")
-                            : event.type === "message"
-                              ? tr("阶段结果", "Step result")
-                              : event.type === "user"
-                                ? tr("你追加了指令", "You added an instruction")
-                                : event.type === "stderr"
-                                  ? tr("终端错误", "Terminal error")
-                                  : tr("终端输出", "Terminal output")}
-                    </strong>
-                    <small>{event.text}</small>
-                  </span>
-                </article>
-              ))}
-            </div>
-            {node.execution?.terminal && (
-              <details className="action-terminal">
-                <summary>{tr("完整终端输出", "Full terminal output")}</summary>
-                <pre>{node.execution.terminal}</pre>
-              </details>
-            )}
-          </section>
+        {isAction && (liveEvents.length > 0 || node.status === "running") && (
+          <ActionWorklog
+            node={node}
+            events={liveEvents}
+            terminal={node.execution?.terminal || ""}
+            open={feedOpen}
+            onToggle={() => setFeedOpen((v) => !v)}
+            answerText={message.answer}
+            variant="chat"
+            tr={tr}
+          />
         )}
 
         {node.thinking && node.type === "conversation" && (
@@ -318,20 +279,24 @@ const ChatTurn = memo(function ChatTurn({
         )}
 
         {message.answer ? (
-          <div className="cm-md">
-            <RichMarkdown
-              content={message.answer}
-              isAction={isAction}
-              artifacts={artifacts}
-              openActionArtifact={actionActions?.openActionArtifact}
-              tr={tr}
-              onOpenCanvasLink={onOpenCanvasLink}
-            />
-          </div>
-        ) : message.running ? (
+          isAction && node.status === "failed" ? (
+            <div className="cm-action-error" role="alert">{message.answer}</div>
+          ) : (
+            <div className="cm-md">
+              <RichMarkdown
+                content={message.answer}
+                isAction={isAction}
+                artifacts={artifacts}
+                openActionArtifact={actionActions?.openActionArtifact}
+                tr={tr}
+                onOpenCanvasLink={onOpenCanvasLink}
+              />
+            </div>
+          )
+        ) : message.running && !isAction ? (
           <div className="cm-streaming">
             <span className="cm-dot-pulse" />
-            <span>{node.generationPhase || (isAction ? tr("执行代理正在处理…", "Agent is working…") : tr("正在生成…", "Generating…"))}</span>
+            <span>{node.generationPhase || tr("正在生成…", "Generating…")}</span>
           </div>
         ) : null}
 
@@ -675,7 +640,7 @@ export function ChatModeView({
       : enabledAgentsCount > 0
         ? actionRunner === "pi"
           ? `${tr("让 Pi 接着做什么……", "What should Pi do next…")}  ${tr("@ 引用文件 · / 命令和技能 · ! 直接运行命令", "@ files · / commands and skills · ! run a command")}`
-          : tr(`描述要交给${actionRunnerLabel || actionRunner}的任务……`, `Describe the task for ${actionRunnerLabel || actionRunner}…`)
+          : `${tr(`描述要交给${actionRunnerLabel || actionRunner}的任务……`, `Describe the task for ${actionRunnerLabel || actionRunner}…`)}  @ ${tr("引用文件", "Mention a file")}`
         : tr("先在 设置 → 行动模式 里启用一个执行器", "Enable an agent in Settings → Action mode first")
     : forkTarget
       ? tr("输入针对这条分岔的新问题……", "Ask a new question on this branch…")

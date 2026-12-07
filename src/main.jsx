@@ -26,10 +26,10 @@ import {cameraBounds,cardsInView,connectionInView} from './canvas/visibility.mjs
 import {PiModelOptions, PiThinkingOptions, parsePiSelection, piSelectionValue} from './components/PiOptions.jsx';
 import {SuggestTextarea} from './components/SuggestTextarea.jsx';
 import {TaskOverview} from './components/TaskOverview.jsx';
-import {EffortSlider, ModelList, piEffortLevels, piModelGroups} from './components/ModelPanel.jsx';
+import {piEffortLevels, piModelGroups} from './components/ModelPanel.jsx';
 import {PiHistory} from './components/PiHistory.jsx';
 import {openJobStream} from './agents/job-stream.js';
-import {ModelMenu} from './components/ModelMenu.jsx';
+import {EffortRail, ModelMenu, RunnerMark, RunnerMenu} from './components/ModelMenu.jsx';
 import {ParallelModelPicker, buildParallelModelItems, pruneParallelSelection} from './components/ParallelModelPicker.jsx';
 import { DEFAULT_CUSTOM_THEME, customThemeVars, normalizeCustomTheme } from './themes/custom-theme.mjs';
 import { resolveThemeAttributes } from './themes/themeMeta.mjs';
@@ -38,9 +38,10 @@ import { LONG_PRESS_MS, shouldCancelLongPress, computeKeyboardInset, computeVisu
 const RETIRED_THEMES = { sage: 'fog', paper: 'notebook', midnight: 'obsidian', graphite: 'obsidian', starlight: 'obsidian' };
 import {ExitAnimated} from './components/useExitAnimation.js';
 const POP_EXIT = { inPlace: true, duration: 150, to: 'translateY(6px) scale(.97)' };
+const BOTTOM_TOAST_EXIT = { duration: 170, to: 'translateY(10px) scale(.96)' };
 import {ModelConnectionsPanel} from './components/ModelConnectionsPanel.jsx';
 import {DEFAULT_OLLAMA, DEFAULT_CLOUD, loadLocalProfiles, loadCloudProfiles, resolveInitialChatModel, resolveModelProfile} from './components/modelProfiles.mjs';
-import {AGENT_IDS, AGENT_LABELS} from './agents/catalog.mjs';
+import {AGENT_IDS, AGENT_LABELS, buildRunnerModelGroups, resolveRunnerEffortLevels} from './agents/catalog.mjs';
 import {pinchViewport} from './canvas/pinch.mjs';
 import {ThreadView} from './components/ThreadView.jsx';
 import {ChatModeView, ViewModeSwitch, NEW_CHAT_LEAF} from './components/ChatModeView.jsx';
@@ -122,7 +123,7 @@ const normalizeChatOptions = (options = {}) => {
 };
 const DEFAULT_AGENT_SETTINGS = {
   codex: { model: '', reasoning: 'high', accessMode: 'workspace-write', profile: '', ephemeral: true, addDir: '' },
-  claude: { model: '', permissionMode: 'default', maxTurns: '', verbose: false },
+  claude: { model: '', effort: 'high', permissionMode: 'default', maxTurns: '', verbose: false },
   deepseek: { profile: 'headless', reasoning: 'high', thinking: true },
   pi: { command: '', provider: '', model: '', thinking: '', permission: 'ask', readOnly: false, extraArgs: '', saveSession: true },
   antigravity: { command: '', model: '', effort: 'high', permissionMode: 'auto', sandbox: false },
@@ -396,6 +397,8 @@ function App() {
   const lastPopRef = useRef(null);
   const [favoriteModels, setFavoriteModels] = useState(() => { try { const saved = JSON.parse(localStorage.getItem('wendaflow-favorite-models') || '[]'); return new Set(Array.isArray(saved) ? saved : []); } catch { return new Set(); } });
   const toggleFavoriteModel = (value) => setFavoriteModels((current) => { const next = new Set(current); if (next.has(value)) next.delete(value); else next.add(value); try { localStorage.setItem('wendaflow-favorite-models', JSON.stringify([...next])); } catch {} return next; });
+  const [agentModels, setAgentModels] = useState({});
+  const agentModelsLoadingRef = useRef({});
   const [isolateRun, setIsolateRun] = useState(false);
   function resetCompare() { setCompareMode(false); setVariantB(null); setActiveVariant('A'); setPlanFirst(false); }
   function toggleCompare() {
@@ -554,6 +557,8 @@ function App() {
   const marqueeHitsRef = useRef('');
   const marqueePreviewRef = useRef(null);
   const multiCountElRef = useRef(null);
+  const lastMultiCountRef = useRef(2);
+  if (selectedIds.size > 1) lastMultiCountRef.current = selectedIds.size;
   useEffect(() => {
     if (marquee) return;
     window.cancelAnimationFrame(marqueeFrameRef.current);
@@ -1097,6 +1102,43 @@ function App() {
   useEffect(() => { if (piPanelOpen) void loadPiInfo(); }, [piPanelOpen]);
   // The Pi bar names the model Pi will actually use, so load it once when the action composer first shows.
   useEffect(() => { if (nodeType === 'action' && actionRunner === 'pi' && !piInfo && !PUBLIC_WEB) void loadPiInfo(); }, [nodeType, actionRunner, piInfo]);
+  const loadAgentModels = async (runner, force = false) => {
+    if (PUBLIC_WEB || !['antigravity', 'cursor', 'codex', 'claude'].includes(runner)) return;
+    if (!force && (agentModelsLoadingRef.current[runner] || agentModels[runner]?.loaded)) return;
+    agentModelsLoadingRef.current[runner] = true;
+    setAgentModels((cur) => ({ ...cur, [runner]: { ...(cur[runner] || {}), loading: true } }));
+    try {
+      const cfg = agentSettings[runner] || {};
+      const response = await fetch(`${LOCAL_PROXY_URL}/agents/models`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runner, command: cfg.command || '', apiKey: cfg.apiKey || '', force }),
+      });
+      const result = await response.json();
+      setAgentModels((cur) => ({
+        ...cur,
+        [runner]: { models: Array.isArray(result.models) ? result.models : [], source: result.source || 'fallback', error: result.error || '', loaded: true, loading: false },
+      }));
+    } catch (error) {
+      setAgentModels((cur) => ({ ...cur, [runner]: { models: [], source: 'fallback', error: error.message, loaded: true, loading: false } }));
+    } finally {
+      agentModelsLoadingRef.current[runner] = false;
+    }
+  };
+  useEffect(() => {
+    if (PUBLIC_WEB) return;
+    if ((nodeType === 'action' || actionOptionsOpen === 'model') && ['antigravity', 'cursor', 'codex', 'claude'].includes(actionRunner)) {
+      void loadAgentModels(actionRunner);
+    }
+  }, [nodeType, actionRunner, actionOptionsOpen]);
+  useEffect(() => {
+    if (!PUBLIC_WEB && settingsOpen && settingsSection === 'agents') {
+      void loadAgentModels('antigravity');
+      void loadAgentModels('cursor');
+      void loadAgentModels('codex');
+      void loadAgentModels('claude');
+    }
+  }, [settingsOpen, settingsSection]);
   // Which thinking levels exist depends on the model, so ask Pi about the chosen one.
   useEffect(() => {
     if (!piPanelOpen || PUBLIC_WEB) return;
@@ -2831,7 +2873,10 @@ function App() {
       primary: baseIds.size > 1 ? selectedId : null,
       els,
       badge: multiCountElRef.current,
-      formatCount: (count) => tr(`已选择 ${count} 个节点 · 可一起拖动或删除`, `${count} nodes selected · Drag or delete them together`),
+      formatCount: (count) => {
+        lastMultiCountRef.current = count;
+        return tr(`已选择 ${count} 个节点 · 可一起拖动或删除`, `${count} nodes selected · Drag or delete them together`);
+      },
     };
   }
 
@@ -5404,7 +5449,7 @@ function App() {
     const workspace = actionWorkspace || activeCanvas?.workspace || '';
     const effectiveDirectory = workspace || workspaceConfig?.defaultWorkspace || '';
     const chipDirectory = effectiveDirectory ? effectiveDirectory.split(/[\\/]/).filter(Boolean).pop() || effectiveDirectory : tr('默认目录','Default folder');
-    const popWidths = { runner: 260, dir: 340, perm: 280, model: 380, more: 340, add: 260 };
+    const popWidths = { runner: 312, dir: 340, perm: 300, model: 380, more: 340, add: 260 };
     const piLevel = runnerNow === 'pi' ? options.thinking || (options.model ? '' : piInfo?.current?.thinkingLevel || '') : '';
     const piEffort = piLevel ? piEffortLevels(null, tr).find((item) => item.value === piLevel)?.label || piLevel : '';
     const piModelName = runnerNow === 'pi' ? (options.model || (piInfo?.current?.id ? piInfo.current.id : defaultModel)) : '';
@@ -5417,32 +5462,96 @@ function App() {
     const instructionLabel = runnerNow === 'pi' && piResources_run.contextFiles !== false ? projectInstructions.find((file) => file.scope !== 'global')?.name || '' : '';
     const branchNow = liveCard(contextSource);
     const continuingPi = runnerNow === 'pi' && branchNow?.type === 'action' && branchNow.actionRunner === 'pi' && !!branchNow.execution?.sessionId;
-    const permissionChoices = runnerNow === 'codex' ? [['read-only', tr('只读分析','Read-only analysis')], ['workspace-write', tr('工作区可写','Workspace write')], ['auto-review', tr('自动审查并执行','Auto-review and execute')], ['full-access', tr('完全访问（跳过审批与沙箱）','Full access (skip approvals and sandbox)'), true]]
-      : runnerNow === 'claude' ? [['default', claudeModes.default], ['plan', claudeModes.plan], ['acceptEdits', claudeModes.acceptEdits], ['bypassPermissions', claudeModes.bypassPermissions, true]]
-      : runnerNow === 'antigravity' ? [['auto', agyModes.auto], ['accept-edits', agyModes['accept-edits']], ['plan', agyModes.plan], ['bypassPermissions', tr('完全访问（跳过审批）','Full access (skip approvals)'), true]]
-      : runnerNow === 'cursor' ? [['default', cursorModes.default], ['plan', cursorModes.plan], ['ask', cursorModes.ask], ['force', cursorModes.force, true]]
-      : runnerNow === 'pi' ? [['ask', tr('执行前询问','Ask before acting'), false, tr('修改文件或运行命令前先征得你的同意','Asks you before editing files or running commands')], ['read', tr('只读（读取与搜索）','Read-only (read and search)'), false, tr('只能读取和搜索，不做任何修改','Can only read and search, never changes anything')], ['full', tr('完全信任','Full trust'), true, tr('不再询问，直接执行所有操作','Never asks, runs everything directly')]] : [];
-    const permissionValue = runnerNow === 'codex' ? options.accessMode : (runnerNow === 'claude' || runnerNow === 'antigravity' || runnerNow === 'cursor') ? (options.permissionMode || (runnerNow === 'antigravity' ? 'auto' : 'default')) : piPermission;
+    const permissionChoices = runnerNow === 'codex' ? [
+        ['read-only', tr('只读分析','Read-only analysis'), false, tr('仅浏览和分析代码，不修改工作区文件','Inspect and analyze code without editing files')],
+        ['workspace-write', tr('工作区可写','Workspace write'), false, tr('允许在当前工作区目录内修改文件','Allow file edits inside the active workspace folder')],
+        ['auto-review', tr('自动审查并执行','Auto-review and execute'), false, tr('自动审查变更并在沙箱内直接执行','Automatically review changes and run inside sandbox')],
+        ['full-access', tr('完全访问（跳过审批与沙箱）','Full access (skip approvals and sandbox)'), true, tr('跳过沙箱与单次审批，仅在信任目录使用','Skips sandbox and approvals; trusted folders only')],
+      ]
+      : runnerNow === 'claude' ? [
+        ['default', claudeModes.default, false, tr('按 Claude Code 默认权限策略执行','Use Claude Code’s default permission policy')],
+        ['plan', claudeModes.plan, false, tr('只读调研并给出修改计划，不直接写盘','Analyze read-only and propose a plan without writing files')],
+        ['acceptEdits', claudeModes.acceptEdits, false, tr('自动应用文件编辑，减少重复确认','Apply file edits automatically with fewer prompts')],
+        ['bypassPermissions', claudeModes.bypassPermissions, true, tr('跳过所有权限提示，直接运行工具与命令','Skip all permission prompts and run tools directly')],
+      ]
+      : runnerNow === 'antigravity' ? [
+        ['auto', agyModes.auto, false, tr('自动判断何时直接执行或请求确认','Automatically decide when to run directly or ask')],
+        ['accept-edits', agyModes['accept-edits'], false, tr('自动应用代码修改，高风险命令仍需确认','Apply code edits automatically while guarding risky commands')],
+        ['plan', agyModes.plan, false, tr('只读分析并输出方案，不修改任何文件','Read-only analysis and planning without editing files')],
+        ['bypassPermissions', tr('完全访问（跳过审批）','Full access (skip approvals)'), true, tr('跳过所有确认直接执行文件修改与命令','Skip all confirmations for edits and commands')],
+      ]
+      : runnerNow === 'cursor' ? [
+        ['default', cursorModes.default, false, tr('允许读写工作区文件并按需调用开发工具','Read/write workspace files and run tools as needed')],
+        ['plan', cursorModes.plan, false, tr('先分析与规划步骤，不改动磁盘文件','Plan steps first without modifying files on disk')],
+        ['ask', cursorModes.ask, false, tr('仅读取代码并解答问题，不执行修改','Read code and answer questions without edits')],
+        ['force', cursorModes.force, true, tr('自动批准终端命令，不再逐条询问','Auto-approve shell commands without asking')],
+      ]
+      : runnerNow === 'deepseek' ? [
+        ['thinking', tr('思考开启','Thinking on'), false, tr('要求充分思考后再执行','Require extended thinking before execution')],
+        ['direct', tr('直接执行','Direct execution'), false, tr('跳过额外思考步骤，更快直接执行','Skip extra thinking steps and execute directly')],
+      ]
+      : [
+        ['ask', tr('执行前询问','Ask before acting'), false, tr('修改文件或运行命令前先征得你的同意','Asks you before editing files or running commands')],
+        ['read', tr('只读（读取与搜索）','Read-only (read and search)'), false, tr('只能读取和搜索，不做任何修改','Can only read and search, never changes anything')],
+        ['full', tr('完全信任','Full trust'), true, tr('不再询问，直接执行所有操作','Never asks, runs everything directly')],
+      ];
+    const permissionValue = runnerNow === 'codex' ? options.accessMode
+      : (runnerNow === 'claude' || runnerNow === 'antigravity' || runnerNow === 'cursor') ? (options.permissionMode || (runnerNow === 'antigravity' ? 'auto' : 'default'))
+      : runnerNow === 'deepseek' ? (options.thinking ? 'thinking' : 'direct')
+      : piPermission;
     const choosePermission = (value) => {
       if (runnerNow === 'codex') updateVariantSetting('codex', { accessMode: value });
       else if (runnerNow === 'claude' || runnerNow === 'antigravity' || runnerNow === 'cursor') updateVariantSetting(runnerNow, { permissionMode: value });
+      else if (runnerNow === 'deepseek') updateVariantSetting('deepseek', { thinking: value === 'thinking' });
       else updateVariantSetting('pi', { permission: value, readOnly: value === 'read' });
       setActionOptionsOpen(false);
     };
     const insertTrigger = (mark) => { setDraft((current) => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${mark}`); setActionOptionsOpen(false); window.setTimeout(() => document.querySelector('.cm-composer-card textarea, .composer textarea')?.focus(), 0); };
     const contextPercent = continuingPi ? branchNow.execution?.usage?.context?.percent : null;
     const unifiedBar = !compareMode;
+    const agyEffortLevels = runnerNow === 'antigravity' ? resolveRunnerEffortLevels('antigravity', agentModels.antigravity?.models, options.model) : [];
+    const agyEffectiveEffort = agyEffortLevels.length ? (agyEffortLevels.includes(options.effort) ? options.effort : (agyEffortLevels.includes('high') ? 'high' : agyEffortLevels[agyEffortLevels.length - 1])) : '';
+    const codexEffortLevels = runnerNow === 'codex' ? resolveRunnerEffortLevels('codex', agentModels.codex?.models, options.model) : [];
+    const codexEffectiveEffort = codexEffortLevels.length ? (codexEffortLevels.includes(options.reasoning) ? options.reasoning : (codexEffortLevels.includes('high') ? 'high' : codexEffortLevels[codexEffortLevels.length - 1])) : '';
+    const claudeEffort = runnerNow === 'claude' ? (options.effort || 'high') : '';
     const barModelName = runnerNow === 'pi' ? piModelName : runnerNow === 'deepseek' ? (reasoningLabels[options.reasoning] || options.reasoning.toUpperCase()) : (options.model || defaultModel);
-    const barModelEffort = runnerNow === 'pi' ? piEffort : runnerNow === 'codex' ? (reasoningLabels[options.reasoning] || options.reasoning || '') : runnerNow === 'antigravity' ? (options.effort ? (reasoningLabels[options.effort] || options.effort) : '') : '';
+    const barModelEffort = runnerNow === 'pi' ? piEffort
+      : runnerNow === 'codex' ? (codexEffectiveEffort ? (reasoningLabels[codexEffectiveEffort] || codexEffectiveEffort) : '')
+      : runnerNow === 'antigravity' ? (agyEffectiveEffort ? (reasoningLabels[agyEffectiveEffort] || agyEffectiveEffort) : '')
+      : runnerNow === 'claude' ? (claudeEffort ? (reasoningLabels[claudeEffort] || claudeEffort) : '')
+      : '';
+    const formatRunnerItem = (id, isEnabled) => {
+      const found = agentDetection?.[id];
+      if (found?.installed) {
+        return {
+          value: id,
+          label: AGENT_LABELS[id],
+          badge: isEnabled ? tr('已就绪', 'Ready') : tr('已检测', 'Detected'),
+          tone: 'ok',
+          version: found.version || '',
+        };
+      }
+      if (agentDetection) {
+        return { value: id, label: AGENT_LABELS[id], badge: tr('未安装', 'Not installed'), tone: 'warn', version: '' };
+      }
+      return { value: id, label: AGENT_LABELS[id], badge: '', tone: '', version: '' };
+    };
     const otherRunners = AGENT_IDS.filter((id) => !enabledAgents.includes(id));
     const runnerGroups = [
-      { title: otherRunners.length ? tr('已启用', 'Enabled') : '', items: enabledAgents.map((id) => ({ value: id, label: AGENT_LABELS[id], hint: agentDetection?.[id]?.installed ? tr('已就绪', 'Ready') : '' })) },
-      ...(otherRunners.length ? [{ title: tr('更多可选执行器', 'More agents'), items: otherRunners.map((id) => ({ value: id, label: AGENT_LABELS[id], hint: agentDetection?.[id]?.installed ? tr('已检测', 'Detected') : '' })) }] : []),
+      { title: otherRunners.length ? tr('已启用', 'Enabled') : '', items: enabledAgents.map((id) => formatRunnerItem(id, true)) },
+      ...(otherRunners.length ? [{ title: tr('更多可选执行器', 'More agents'), items: otherRunners.map((id) => formatRunnerItem(id, false)) }] : []),
     ];
+    const favPrefix = `${runnerNow}::`;
+    const runnerFavorites = new Set([...favoriteModels].filter((key) => key.startsWith(favPrefix)).map((key) => key.slice(favPrefix.length)));
+    const toggleRunnerFavorite = (val) => toggleFavoriteModel(`${favPrefix}${val}`);
+    const setRunnerDefaultModel = (runnerId, modelId) => {
+      setAgentSettings((all) => ({ ...all, [runnerId]: { ...all[runnerId], model: modelId } }));
+      notify(tr('已设为新任务的默认模型', 'Set as the default model for new tasks'));
+    };
     return <div className={`inline-agent-config ${unifiedBar ? 'pi-bar' : ''}`}>
       {unifiedBar ? <div className="agent-chips">
-        <button className={`agent-chip add ${runnerNow === 'pi' && panel === 'add' ? 'active' : ''}`} title={runnerNow === 'pi' ? tr('添加上下文','Add context') : copy.attach} aria-label={runnerNow === 'pi' ? tr('添加上下文','Add context') : copy.attach} onClick={(event) => runnerNow === 'pi' ? toggleOptions('add', event) : attachmentRef.current?.click()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></button>
-        <button className={`agent-chip quiet runner-switch ${panel === 'runner' ? 'active' : ''}`} title={tr('执行器','Agent')} onClick={(event) => toggleOptions('runner', event)}><span>{runnerLabel}</span><i>⌄</i></button>
+        <button className={`agent-chip add ${panel === 'add' ? 'active' : ''}`} title={tr('添加上下文','Add context')} aria-label={tr('添加上下文','Add context')} onClick={(event) => toggleOptions('add', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></button>
+        <button className={`agent-chip quiet runner-switch ${panel === 'runner' ? 'active' : ''}`} title={tr('执行器','Agent')} onClick={(event) => toggleOptions('runner', event)}><RunnerMark id={runnerNow} size="xs" /><span>{runnerLabel}</span><i>⌄</i></button>
         <button className={`agent-chip model-pill ${panel === 'model' ? 'active' : ''}`} title={tr('模型与思考强度','Model and thinking level')} onClick={(event) => toggleOptions('model', event)}><span className="model-name">{barModelName}</span>{barModelEffort && <b className="model-effort">{barModelEffort}</b>}<i>⌄</i></button>
         <span className="chip-spacer" />
         {Number.isFinite(contextPercent) && <span className={`context-ring ${contextPercent >= 80 ? 'warn' : ''}`} title={tr('这个会话已用的上下文窗口；快满时可在“更多”里先压缩','Context window used by this session; compact it from More when it gets full')} style={{ '--p': `${Math.min(100, Math.max(0, contextPercent))}%` }}><i aria-hidden="true" />{Math.round(contextPercent)}%</span>}
@@ -5451,7 +5560,7 @@ function App() {
         <button className={`agent-chip quiet icon more ${panel === 'more' || isolateRun || (runnerNow === 'pi' && (piCompactFirst || Object.values(piResources_run).includes(false))) ? 'active' : ''}`} title={tr('更多','More')} aria-label={tr('更多','More')} onClick={(event) => toggleOptions('more', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" /></svg></button>
       </div> : <div className="agent-chips">
         {compareMode && <div className="variant-tabs" role="tablist" aria-label={tr('对比方案','Variants')}>{['A', 'B'].map((key) => <button key={key} role="tab" aria-selected={activeVariant === key} className={activeVariant === key ? 'selected' : ''} onClick={() => { setActiveVariant(key); setActionOptionsOpen(false); }}>{key}</button>)}</div>}
-        <button className={`agent-chip runner ${panel === 'runner' ? 'active' : ''}`} title={tr('执行器','Agent')} onClick={(event) => toggleOptions('runner', event)}><span>{runnerLabel}</span><i>⌄</i></button>
+        <button className={`agent-chip runner ${panel === 'runner' ? 'active' : ''}`} title={tr('执行器','Agent')} onClick={(event) => toggleOptions('runner', event)}><RunnerMark id={runnerNow} size="xs" /><span>{runnerLabel}</span><i>⌄</i></button>
         <button className={`agent-chip dir ${panel === 'dir' ? 'active' : ''}`} title={`${tr('工作目录','Working directory')}: ${effectiveDirectory || tr('使用 Wendaflow 默认目录','Use Wendaflow default directory')}`} onClick={(event) => toggleOptions('dir', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg><span>{chipDirectory}</span>{instructionLabel && <em className="chip-note">· {instructionLabel}</em>}</button>
         <button className={`agent-chip ${chipPermission.danger ? 'danger' : ''} ${panel === 'perm' ? 'active' : ''}`} title={tr('权限','Permissions')} onClick={(event) => toggleOptions('perm', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 3.6v3.7c0 3-2 5.3-5 6.9-3-1.6-5-3.9-5-6.9V3.6z" /></svg><span>{chipPermission.label}</span></button>
         <button className={`agent-chip model-chip ${panel === 'model' ? 'active' : ''}`} title={tr('模型','Model')} onClick={(event) => toggleOptions('model', event)}><span>{chipModel}</span><i>⌄</i></button>
@@ -5461,14 +5570,22 @@ function App() {
       </div>}
 
       {panel && <div key={panel} className={`chip-pop pop-${panel} ${actionOptionsOpen ? '' : 'closing'}`} style={{ left: popLeft }} onWheel={handleContentWheel} role="dialog" aria-label={panelTitle}>
-        {panel === 'runner' && <>
-          <ModelList groups={runnerGroups} value={runnerNow} onChange={(value) => { if (!enabledAgents.includes(value)) setEnabledAgents((cur) => cur.includes(value) ? cur : [...cur, value]); setRunnerNow(value); setActionOptionsOpen(false); }} tr={tr} />
-          {enabledAgents.includes('pi') && <button className="pop-link" onClick={() => { setActionOptionsOpen(false); setPiImportOpen(true); }}>{tr('导入 Pi 会话…','Import a Pi session…')}</button>}
-          <button className="pop-link" onClick={() => { setActionOptionsOpen(false); openAgentSettings(); }}>{tr('配置执行器…','Set up an agent…')}</button>
-        </>}
-        {panel === 'perm' && runnerNow !== 'deepseek' && <div className="popover-choices" role="radiogroup" aria-label={panelTitle}>{permissionChoices.map(([value, label, risky, desc]) => <button key={value} role="radio" aria-checked={permissionValue === value} className={`${permissionValue === value ? 'selected' : ''} ${risky ? 'risky' : ''}`} onClick={() => choosePermission(value)}><span><b>{label}</b>{desc && <em>{desc}</em>}</span><i aria-hidden="true">✓</i></button>)}</div>}
+        {panel === 'runner' && (
+          <RunnerMenu
+            groups={runnerGroups}
+            value={runnerNow}
+            onChange={(value) => { if (!enabledAgents.includes(value)) setEnabledAgents((cur) => cur.includes(value) ? cur : [...cur, value]); setRunnerNow(value); setActionOptionsOpen(false); }}
+            tr={tr}
+            footer={(
+              <div className="mm-runner-footer">
+                {enabledAgents.includes('pi') && <button className="pop-link" onClick={() => { setActionOptionsOpen(false); setPiImportOpen(true); }}>{tr('导入 Pi 会话…','Import a Pi session…')}</button>}
+                <button className="pop-link" onClick={() => { setActionOptionsOpen(false); openAgentSettings(); }}>{tr('配置执行器…','Set up an agent…')}</button>
+              </div>
+            )}
+          />
+        )}
+        {panel === 'perm' && <div className="popover-choices" role="radiogroup" aria-label={panelTitle}>{permissionChoices.map(([value, label, risky, desc]) => <button key={value} role="radio" aria-checked={permissionValue === value} className={`${permissionValue === value ? 'selected' : ''} ${risky ? 'risky' : ''}`} onClick={() => choosePermission(value)}><span><b>{label}</b>{desc && <em>{desc}</em>}</span><i aria-hidden="true">✓</i></button>)}</div>}
         {panel === 'perm' && runnerNow === 'codex' && options.accessMode === 'full-access' && <p className="permission-warning">{tr('完全访问会跳过沙箱和单次审批，仅在你信任任务与工作目录时使用。','Full access skips the sandbox and per-action approvals. Use it only for trusted tasks and directories.')}</p>}
-        {panel === 'perm' && runnerNow === 'deepseek' && <div className="inline-option-grid"><label className="inline-checkbox full-row"><input type="checkbox" checked={options.thinking} onChange={(event) => updateVariantSetting('deepseek', { thinking: event.target.checked })} />{tr('要求充分思考后再执行','Require extended thinking before execution')}</label></div>}
         {panel === 'model' && runnerNow === 'pi' && <>
           {(() => {
             const piDefault = piSelectionValue(agentSettings.pi) || (piInfo?.current ? `${piInfo.current.provider}::${piInfo.current.id}` : '');
@@ -5480,62 +5597,159 @@ function App() {
               effort={{ levels: piEffortLevels(piLevels, tr), value: options.thinking || (options.model ? '' : piInfo?.current?.thinkingLevel || ''), onChange: (value) => { updateVariantSetting('pi', { thinking: value }); rememberPiThinking(current, value); }, label: tr('思考强度','Thinking level'), defaultLabel: tr('默认','Default'), disabledNote: tr('此模型不能调节思考强度','This model has no adjustable thinking level') }} />;
           })()}
         </>}
-        {panel === 'model' && runnerNow === 'codex' && <>
-          <EffortSlider levels={['low', 'medium', 'high', 'xhigh'].map((value) => ({ value, label: reasoningLabels[value] }))} value={options.reasoning} onChange={(value) => updateVariantSetting('codex', { reasoning: value })} label={tr('推理强度','Reasoning effort')} defaultLabel={tr('默认','Default')} tr={tr} />
-          <div className="inline-option-grid two-column">
-            <label className="full-row">{tr('模型','Model')}<input value={options.model} onChange={(event) => updateVariantSetting('codex', { model: event.target.value })} placeholder={tr('使用默认模型','Use default model')} /></label>
-            <label>{tr('配置 Profile','Configuration profile')}<input value={options.profile} onChange={(event) => updateVariantSetting('codex', { profile: event.target.value })} placeholder={tr('可选','Optional')} /></label>
-            <label className="inline-checkbox"><input type="checkbox" checked={options.ephemeral !== false} onChange={(event) => updateVariantSetting('codex', { ephemeral: event.target.checked })} />{tr('临时会话','Ephemeral session')}</label>
+        {panel === 'model' && runnerNow === 'antigravity' && (
+          <ModelMenu
+            favorites={runnerFavorites}
+            onToggleFavorite={toggleRunnerFavorite}
+            groups={buildRunnerModelGroups('antigravity', agentModels.antigravity?.models, options.model, defaultModel)}
+            value={String(options.model || '').replace(/-(low|medium|high|xhigh|max)$/i, '')}
+            defaultValue={String(agentSettings.antigravity?.model || '').replace(/-(low|medium|high|xhigh|max)$/i, '')}
+            selectedNote={agyEffectiveEffort ? (reasoningLabels[agyEffectiveEffort] || agyEffectiveEffort) : ''}
+            searchable={(agentModels.antigravity?.models?.length || 0) > 6}
+            onChange={(value) => {
+              const allowed = resolveRunnerEffortLevels('antigravity', agentModels.antigravity?.models, value);
+              const nextEffort = !allowed.length ? '' : (allowed.includes(options.effort) ? options.effort : (allowed.includes('high') ? 'high' : allowed[allowed.length - 1]));
+              updateVariantSetting('antigravity', { model: value, ...(nextEffort ? { effort: nextEffort } : {}) });
+            }}
+            onSetDefault={(value) => setRunnerDefaultModel('antigravity', value)}
+            tr={tr}
+            effort={{
+              levels: agyEffortLevels.map((value) => ({ value, label: reasoningLabels[value] || value })),
+              value: agyEffectiveEffort,
+              onChange: (value) => updateVariantSetting('antigravity', { effort: value }),
+              label: tr('推理强度','Reasoning effort'),
+              defaultLabel: tr('默认','Default'),
+              disabledNote: tr('此模型不能调节思考强度','This model has no adjustable thinking level'),
+            }}
+            footer={(
+              <div className="mm-footer">
+                <div className="mm-custom-row">
+                  <input value={options.model || ''} onChange={(event) => updateVariantSetting('antigravity', { model: event.target.value })} placeholder={tr('自定义模型 ID（留空使用默认）','Custom model ID (leave empty for default)')} aria-label={tr('自定义模型','Custom model')} spellCheck={false} />
+                </div>
+                <label className="mm-toggle-row">
+                  <span><b>{tr('沙箱隔离','Sandbox')}</b><em>{tr('限制终端命令的系统权限','Restrict terminal command permissions')}</em></span>
+                  <input type="checkbox" checked={!!options.sandbox} onChange={(event) => updateVariantSetting('antigravity', { sandbox: event.target.checked })} />
+                </label>
+              </div>
+            )}
+          />
+        )}
+        {panel === 'model' && runnerNow === 'cursor' && (
+          <ModelMenu
+            favorites={runnerFavorites}
+            onToggleFavorite={toggleRunnerFavorite}
+            groups={buildRunnerModelGroups('cursor', agentModels.cursor?.models, options.model, defaultModel)}
+            value={options.model || ''}
+            defaultValue={agentSettings.cursor?.model || ''}
+            searchable={(agentModels.cursor?.models?.length || 0) > 6}
+            onChange={(value) => updateVariantSetting('cursor', { model: value })}
+            onSetDefault={(value) => setRunnerDefaultModel('cursor', value)}
+            tr={tr}
+            footer={(
+              <div className="mm-footer">
+                <div className="mm-custom-row">
+                  <input value={options.model || ''} onChange={(event) => updateVariantSetting('cursor', { model: event.target.value })} placeholder={tr('如 grok-4.7 或 sonnet-4-thinking','e.g. grok-4.7 or sonnet-4-thinking')} aria-label={tr('自定义模型','Custom model')} spellCheck={false} />
+                </div>
+                {agentModels.cursor?.source === 'fallback' && agentModels.cursor?.error && (
+                  <p className="mm-status-note">{tr('使用内置预设列表（登录 CLI 或填写 API Key 后可读取实时模型）','Using preset models (sign in via CLI or add an API key to fetch live models)')}</p>
+                )}
+              </div>
+            )}
+          />
+        )}
+        {panel === 'model' && runnerNow === 'codex' && (
+          <ModelMenu
+            favorites={runnerFavorites}
+            onToggleFavorite={toggleRunnerFavorite}
+            groups={buildRunnerModelGroups('codex', agentModels.codex?.models, options.model, defaultModel)}
+            value={options.model || ''}
+            defaultValue={agentSettings.codex?.model || ''}
+            selectedNote={codexEffectiveEffort ? (reasoningLabels[codexEffectiveEffort] || codexEffectiveEffort) : ''}
+            searchable={(agentModels.codex?.models?.length || 0) > 6}
+            onChange={(value) => updateVariantSetting('codex', { model: value })}
+            onSetDefault={(value) => setRunnerDefaultModel('codex', value)}
+            tr={tr}
+            effort={{
+              levels: codexEffortLevels.map((value) => ({ value, label: reasoningLabels[value] || value })),
+              value: codexEffectiveEffort,
+              onChange: (value) => updateVariantSetting('codex', { reasoning: value }),
+              label: tr('推理强度','Reasoning effort'),
+              defaultLabel: tr('默认','Default'),
+            }}
+            footer={(
+              <div className="mm-footer">
+                <div className="mm-custom-row">
+                  <input value={options.model || ''} onChange={(event) => updateVariantSetting('codex', { model: event.target.value })} placeholder={tr('自定义模型 ID（留空使用默认）','Custom model ID (leave empty for default)')} aria-label={tr('自定义模型','Custom model')} spellCheck={false} />
+                  <input className="mm-mini-input" value={options.profile || ''} onChange={(event) => updateVariantSetting('codex', { profile: event.target.value })} placeholder="Profile" aria-label={tr('配置 Profile','Configuration profile')} spellCheck={false} />
+                </div>
+                <label className="mm-toggle-row">
+                  <span><b>{tr('临时会话','Ephemeral session')}</b><em>{tr('运行结束后不持久化 Codex 本地会话','Do not persist Codex session state after running')}</em></span>
+                  <input type="checkbox" checked={options.ephemeral !== false} onChange={(event) => updateVariantSetting('codex', { ephemeral: event.target.checked })} />
+                </label>
+              </div>
+            )}
+          />
+        )}
+        {panel === 'model' && runnerNow === 'claude' && (
+          <ModelMenu
+            favorites={runnerFavorites}
+            onToggleFavorite={toggleRunnerFavorite}
+            groups={buildRunnerModelGroups('claude', agentModels.claude?.models, options.model, defaultModel)}
+            value={options.model || ''}
+            defaultValue={agentSettings.claude?.model || ''}
+            selectedNote={claudeEffort ? (reasoningLabels[claudeEffort] || claudeEffort) : ''}
+            searchable
+            onChange={(value) => updateVariantSetting('claude', { model: value })}
+            onSetDefault={(value) => setRunnerDefaultModel('claude', value)}
+            tr={tr}
+            effort={{
+              levels: ['low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({ value, label: reasoningLabels[value] })),
+              value: claudeEffort,
+              onChange: (value) => updateVariantSetting('claude', { effort: value }),
+              label: tr('思考强度','Thinking level'),
+              defaultLabel: tr('默认','Default'),
+            }}
+            footer={(
+              <div className="mm-footer">
+                <div className="mm-custom-row">
+                  <input value={options.model || ''} onChange={(event) => updateVariantSetting('claude', { model: event.target.value })} placeholder={tr('自定义模型 ID（留空使用默认）','Custom model ID (leave empty for default)')} aria-label={tr('自定义模型','Custom model')} spellCheck={false} />
+                  <input className="mm-mini-input" type="number" min="1" max="200" value={options.maxTurns || ''} onChange={(event) => updateVariantSetting('claude', { maxTurns: event.target.value })} placeholder={tr('最大轮数','Max turns')} aria-label={tr('最大轮数','Maximum turns')} />
+                </div>
+                <label className="mm-toggle-row">
+                  <span><b>{tr('详细日志','Verbose logs')}</b><em>{tr('在行动卡片中记录更详细的工具输出','Record detailed tool output in the action card')}</em></span>
+                  <input type="checkbox" checked={!!options.verbose} onChange={(event) => updateVariantSetting('claude', { verbose: event.target.checked })} />
+                </label>
+              </div>
+            )}
+          />
+        )}
+        {panel === 'model' && runnerNow === 'deepseek' && (
+          <div className="mm">
+            <div className="mm-head"><span>DeepSeek Harness</span></div>
+            <EffortRail
+              levels={['low', 'medium', 'high', 'max'].map((value) => ({ value, label: reasoningLabels[value] }))}
+              value={options.reasoning || 'high'}
+              onChange={(value) => updateVariantSetting('deepseek', { reasoning: value })}
+              label={tr('推理策略','Reasoning strategy')}
+              defaultLabel={tr('默认','Default')}
+            />
+            <div className="mm-footer">
+              <label className="mm-toggle-row">
+                <span><b>{tr('深度思考','Extended thinking')}</b><em>{tr('要求充分思考后再执行','Require extended thinking before execution')}</em></span>
+                <input type="checkbox" checked={!!options.thinking} onChange={(event) => updateVariantSetting('deepseek', { thinking: event.target.checked })} />
+              </label>
+            </div>
           </div>
-        </>}
-        {panel === 'model' && runnerNow === 'claude' && <>
-          <ModelList groups={[{ title: '', items: [{ value: '', label: defaultModel }, { value: 'sonnet', label: 'Sonnet' }, { value: 'opus', label: 'Opus' }, { value: 'haiku', label: 'Haiku' }, ...(options.model && !['sonnet', 'opus', 'haiku'].includes(options.model) ? [{ value: options.model, label: options.model }] : [])] }]} value={options.model || ''} onChange={(value) => updateVariantSetting('claude', { model: value })} tr={tr} />
-          <div className="inline-option-grid two-column">
-            <label>{tr('自定义模型','Custom model')}<input value={options.model} onChange={(event) => updateVariantSetting('claude', { model: event.target.value })} placeholder={tr('使用默认模型','Use default model')} /></label>
-            <label>{tr('最大轮数','Maximum turns')}<input type="number" min="1" max="200" value={options.maxTurns} onChange={(event) => updateVariantSetting('claude', { maxTurns: event.target.value })} placeholder={tr('不限','No limit')} /></label>
-            <label className="inline-checkbox full-row"><input type="checkbox" checked={!!options.verbose} onChange={(event) => updateVariantSetting('claude', { verbose: event.target.checked })} />{tr('详细日志','Verbose logs')}</label>
-          </div>
-        </>}
-        {panel === 'model' && runnerNow === 'antigravity' && <>
-          <EffortSlider levels={['low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({ value, label: reasoningLabels[value] }))} value={options.effort || 'high'} onChange={(value) => updateVariantSetting('antigravity', { effort: value })} label={tr('推理强度','Reasoning effort')} defaultLabel={tr('默认','Default')} tr={tr} />
-          <ModelList groups={[{ title: '', items: [
-            { value: '', label: defaultModel },
-            { value: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
-            { value: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)' },
-            { value: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon (High)' },
-            { value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
-            { value: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 (High)' },
-            ...(options.model && !['gemini-4-neon-high', 'gemini-4-hydrogen-high', 'gemini-4-carbon-high', 'claude-opus-5-5-high', 'claude-sonnet-5-5-high'].includes(options.model) ? [{ value: options.model, label: options.model }] : []),
-          ] }]} value={options.model || ''} onChange={(value) => updateVariantSetting('antigravity', { model: value })} tr={tr} />
-          <div className="inline-option-grid two-column">
-            <label className="full-row">{tr('自定义模型','Custom model')}<input value={options.model || ''} onChange={(event) => updateVariantSetting('antigravity', { model: event.target.value })} placeholder={tr('使用默认模型','Use default model')} /></label>
-            <label className="inline-checkbox full-row"><input type="checkbox" checked={!!options.sandbox} onChange={(event) => updateVariantSetting('antigravity', { sandbox: event.target.checked })} />{tr('沙箱隔离（限制终端权限）','Sandbox (restrict terminal permissions)')}</label>
-          </div>
-        </>}
-        {panel === 'model' && runnerNow === 'cursor' && <>
-          <ModelList groups={[{ title: '', items: [
-            { value: '', label: defaultModel },
-            { value: 'grok-4.7', label: 'Grok 4.7' },
-            { value: 'auto', label: 'Auto' },
-            { value: 'sonnet-4-thinking', label: 'Sonnet 4 Thinking' },
-            { value: 'gpt-5', label: 'GPT-5' },
-            ...(options.model && !['grok-4.7', 'auto', 'sonnet-4-thinking', 'gpt-5'].includes(options.model) ? [{ value: options.model, label: options.model }] : []),
-          ] }]} value={options.model || ''} onChange={(value) => updateVariantSetting('cursor', { model: value })} tr={tr} />
-          <div className="inline-option-grid two-column">
-            <label className="full-row">{tr('自定义模型','Custom model')}<input value={options.model || ''} onChange={(event) => updateVariantSetting('cursor', { model: event.target.value })} placeholder={tr('如 grok-4.7 或 sonnet-4-thinking','e.g. grok-4.7 or sonnet-4-thinking')} /></label>
-          </div>
-        </>}
-        {panel === 'model' && runnerNow === 'deepseek' && <>
-          <EffortSlider levels={['low', 'medium', 'high', 'max'].map((value) => ({ value, label: reasoningLabels[value] }))} value={options.reasoning} onChange={(value) => updateVariantSetting('deepseek', { reasoning: value })} label={tr('推理策略','Reasoning strategy')} defaultLabel={tr('默认','Default')} tr={tr} />
-          <div className="inline-option-grid"><label>{tr('配置档','Profile')}<input value={options.profile} disabled /></label></div>
-        </>}
+        )}
         {panel === 'add' && <div className="pop-menu" role="menu">
           <button role="menuitem" onClick={() => { setActionOptionsOpen(false); attachmentRef.current?.click(); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.4 8.2 12.2a3 3 0 0 1-4.3-4.2l5-5a2 2 0 0 1 2.8 2.9l-5 5a1 1 0 0 1-1.4-1.4L9.6 5" /></svg><span>{tr('文件和图片','Files and images')}</span></button>
           <button role="menuitem" onClick={(event) => { event.stopPropagation(); setPopLeft(0); setActionOptionsOpen('dir'); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg><span>{tr('工作目录','Working directory')}</span><em>{chipDirectory}</em></button>
           <button role="menuitem" onClick={() => insertTrigger('@')}><b className="pop-glyph">@</b><span>{tr('引用文件','Mention a file')}</span></button>
-          <button role="menuitem" onClick={() => insertTrigger('/')}><b className="pop-glyph">/</b><span>{tr('命令和技能','Commands and skills')}</span></button>
-          <button role="menuitem" onClick={() => insertTrigger('!')}><b className="pop-glyph">!</b><span>{tr('直接运行命令','Run a command')}</span></button>
-          <button role="menuitem" onClick={() => { setActionOptionsOpen(false); setPiImportOpen(true); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M5 7l3 3 3-3M3 12.5h10" /></svg><span>{tr('导入 Pi 会话…','Import a Pi session…')}</span></button>
+          {runnerNow === 'pi' && <>
+            <button role="menuitem" onClick={() => insertTrigger('/')}><b className="pop-glyph">/</b><span>{tr('命令和技能','Commands and skills')}</span></button>
+            <button role="menuitem" onClick={() => insertTrigger('!')}><b className="pop-glyph">!</b><span>{tr('直接运行命令','Run a command')}</span></button>
+            <button role="menuitem" onClick={() => { setActionOptionsOpen(false); setPiImportOpen(true); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M5 7l3 3 3-3M3 12.5h10" /></svg><span>{tr('导入 Pi 会话…','Import a Pi session…')}</span></button>
+          </>}
         </div>}
         {panel === 'more' && <div className="pop-more">
           <label className="pop-toggle"><input type="checkbox" checked={compareMode} onChange={toggleCompare} /><span><b>{tr('并排对比','Compare')}</b><em>{tr('同一个任务用两种设置各跑一次，在隔离副本里比较结果','Run the task twice with different settings in isolated copies and compare')}</em></span></label>
@@ -5968,17 +6182,39 @@ function App() {
       >
         {PUBLIC_WEB && <aside className="public-web-note">{say('本地画布保存在此浏览器 · 登录后可主动上传并同步 · AI 需自备密钥。','Local canvases stay in this browser · Sign in to upload and sync · Bring your own API key.')} <a href="source.tar.gz">{say('源码','Source')}</a></aside>}
         {canvasHints && <div className="canvas-hint">{quickThought ? quickCopy.sliceHint + say(' · Shift+右键拖动引用',' · Shift+right-drag to reference') : copy.canvasHint}</div>}
-        {(selectedIds.size > 1 || marquee) && (
-          <div className="multi-selection-bar" onPointerDown={(event) => event.stopPropagation()}>
-            <div ref={multiCountElRef} className="multi-selection-count" hidden={selectedIds.size <= 1}>{tr(`已选择 ${selectedIds.size} 个节点 · 可一起拖动或删除`,`${selectedIds.size} nodes selected · Drag or delete them together`)}</div>
-            {selectedIds.size > 1 && !marquee && (
-              <button type="button" className="multi-selection-action" title="Ctrl+G" onClick={() => createGroupFrame()}>
+        {(() => {
+          const liveMultiCount = marquee && marqueePreviewRef.current ? marqueePreviewRef.current.ids.size : selectedIds.size;
+          const showMultiCount = liveMultiCount > 1;
+          const showMultiActions = selectedIds.size > 1 && !marquee;
+          const displayMultiCount = showMultiCount ? liveMultiCount : lastMultiCountRef.current;
+          return (
+            <div className={`multi-selection-bar${showMultiCount || showMultiActions ? ' is-active' : ''}`} onPointerDown={(event) => event.stopPropagation()}>
+              <div ref={multiCountElRef} className="multi-selection-count" hidden={!showMultiCount}>{tr(`已选择 ${displayMultiCount} 个节点 · 可一起拖动或删除`,`${displayMultiCount} nodes selected · Drag or delete them together`)}</div>
+              <button
+                type="button"
+                className={`multi-selection-action${showMultiActions ? ' is-visible' : ''}`}
+                title="Ctrl+G"
+                tabIndex={showMultiActions ? 0 : -1}
+                aria-hidden={!showMultiActions}
+                onClick={() => { if (showMultiActions) createGroupFrame(); }}
+              >
                 <AppIcon name="group" />
                 <span>{tr('建分组框','Create group frame')}</span>
               </button>
-            )}
-          </div>
-        )}
+              <button
+                type="button"
+                className={`multi-selection-action danger${showMultiActions ? ' is-visible' : ''}`}
+                title="Delete"
+                tabIndex={showMultiActions ? 0 : -1}
+                aria-hidden={!showMultiActions}
+                onClick={() => { if (showMultiActions) deleteSelection(); }}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3.2a.7.7 0 0 1 .7-.7h2.6a.7.7 0 0 1 .7.7v1.3M4.5 4.5l.6 8.1a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.1M6.8 7.2v3.6M9.2 7.2v3.6" /></svg>
+                <span>{tr('删除','Delete')}</span>
+              </button>
+            </div>
+          );
+        })()}
         {!nodes.length && <div className="empty-welcome"><strong>{quickThought?quickCopy.newIdea:copy.empty}</strong><span>{quickThought?quickCopy.sliceHint:copy.emptyHint}</span>
           {!quickThought && <div className="empty-starters">{[
             ['conversation', tr('拆解一个目标','Break down a goal'), tr('帮我把这个目标拆成几个可执行的阶段：','Help me break this goal into a few doable stages:')],
@@ -6028,7 +6264,7 @@ function App() {
             return flowing ? <React.Fragment key={extra ? `${parent.id}>${node.id}` : node.id}>{line}<path className="connection-flow" data-parent-id={parent.id} data-child-id={node.id} data-connection-key={connectionKey} data-connection-kind="parent" pathLength="1" aria-hidden="true" d={connectionPath('parent', parent, node, parentSize, nodeSize)} /></React.Fragment> : line;
           })}
         </svg>
-        {lineSelectionMenu && selectedConnections.length > 0 && <section className="line-selection-menu" onPointerDown={(event) => event.stopPropagation()}><span>{tr(`已选 ${selectedConnections.length} 条连线`,`${selectedConnections.length} connections selected`)}</span><small>{selectedConnections.some((item) => item.kind === 'parent') ? tr('包含继承关系；删除会解除父子继承。','Includes inheritance links; deleting removes the parent-child relationship.') : tr('可批量移除引用或合并关系。','Remove reference or merge links in a batch.')}</small><div><button onClick={() => { setSelectedConnections([]); setLineSelectionMenu(null); }}>{tr('取消','Cancel')}</button><button className="danger" onClick={() => removeConnections()}>{tr('删除连线','Delete links')}</button></div></section>}
+        {lineSelectionMenu && selectedConnections.length > 0 && <ExitAnimated as="section" exit={BOTTOM_TOAST_EXIT} className="line-selection-menu" onPointerDown={(event) => event.stopPropagation()}><span>{tr(`已选 ${selectedConnections.length} 条连线`,`${selectedConnections.length} connections selected`)}</span><small>{selectedConnections.some((item) => item.kind === 'parent') ? tr('包含继承关系；删除会解除父子继承。','Includes inheritance links; deleting removes the parent-child relationship.') : tr('可批量移除引用或合并关系。','Remove reference or merge links in a batch.')}</small><div><button onClick={() => { setSelectedConnections([]); setLineSelectionMenu(null); }}>{tr('取消','Cancel')}</button><button className="danger" onClick={() => removeConnections()}>{tr('删除连线','Delete links')}</button></div></ExitAnimated>}
         <div ref={worldRef} className="world" style={{ transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`, '--semantic': previewEnabled ? semanticPreview(viewport.zoom) : 0 }}>
           {quickThought && quickEditor && graph.byId.get(quickEditor.id) && <ThoughtEditor hints={editorHints} say={say} editor={quickEditor} node={graph.byId.get(quickEditor.id)} labels={quickCopy} onChange={value=>setQuickEditor(e=>({...e,value}))} onDone={saveQuickIdea} onCancel={cancelQuickIdea} />}
           {renderedNodes.map((node) => {
@@ -6379,7 +6615,7 @@ function App() {
           text={text}
         />
       )}
-      {deleteUndo && deleteUndo.atNodes===nodes && <div className="undo-toast"><span>{deleteUndo.sliced?quickCopy.sliced:tr(`已删除 ${deleteUndo.nodes.length} 个节点`,`${deleteUndo.nodes.length} nodes deleted`)}</span><button onClick={undoDelete}>{tr('撤销','Undo')} <small>Ctrl Z</small></button></div>}
+      {deleteUndo && deleteUndo.atNodes===nodes && <ExitAnimated as="div" exit={BOTTOM_TOAST_EXIT} className="undo-toast"><span>{deleteUndo.sliced?quickCopy.sliced:tr(`已删除 ${deleteUndo.nodes.length} 个节点`,`${deleteUndo.nodes.length} nodes deleted`)}</span><button onClick={undoDelete}>{tr('撤销','Undo')} <small>Ctrl Z</small></button></ExitAnimated>}
       {searchOpen && (
         <SearchPanel
           searchQuery={searchQuery}
@@ -6428,7 +6664,7 @@ function App() {
           {settingsSection === 'models' && <ModelConnectionsPanel cloudProfiles={cloudProfiles} setCloudProfiles={setCloudProfiles} localProfiles={localProfiles} setLocalProfiles={setLocalProfiles} chatModel={model} setChatModel={setModel} defaultChatModel={defaultChatModel} makeDefaultChatModel={makeDefaultChatModel} tr={tr}
             testLocal={async (endpoint) => { try { const found = await listOllamaModels(endpoint); return found.length ? tr(`已连接 · 检测到 ${found.length} 个模型`,`Connected · ${found.length} models detected`) : tr('已连接 · 尚未安装模型',"Connected · No models installed"); } catch (error) { return tr(`连接失败：${error.message}`,`Could not connect: ${error.message}`); } }} />}
           {settingsSection === 'appearance' && <Suspense fallback={null}><AppearancePanel theme={theme} onThemeChange={setTheme} language={uiLanguage} onLanguageChange={selectUiLanguage} languages={UI_LANGUAGES} previewEnabled={previewEnabled} onPreviewChange={setPreviewEnabled} canvasHints={canvasHints} onCanvasHintsChange={setCanvasHints} customTheme={customTheme} onCustomThemeChange={setCustomTheme} text={text} copy={copy} tr={tr} /></Suspense>}
-          {settingsSection === 'agents' && <Suspense fallback={null}><AgentsPanel enabled={enabledAgents} onToggle={toggleAgent} settings={agentSettings} onSettingChange={(runner, patch) => setAgentSettings((current) => ({ ...current, [runner]: { ...current[runner], ...patch } }))} detection={agentDetection} onRedetect={detectAgents} piInfo={piInfo} piLevels={piLevels} piResources={piResources} onReloadPi={loadPiInfo} systemNotifications={systemNotifications} onSystemNotificationsChange={changeSystemNotifications} workspaceConfig={workspaceConfig} onSaveWorkspace={saveDefaultWorkspace} onPickWorkspace={pickDefaultWorkspace} tr={tr} /></Suspense>}
+          {settingsSection === 'agents' && <Suspense fallback={null}><AgentsPanel initialRunner={actionRunner} enabled={enabledAgents} onToggle={toggleAgent} settings={agentSettings} onSettingChange={(runner, patch) => setAgentSettings((current) => ({ ...current, [runner]: { ...current[runner], ...patch } }))} detection={agentDetection} onRedetect={detectAgents} piInfo={piInfo} piLevels={piLevels} piResources={piResources} onReloadPi={loadPiInfo} agentModels={agentModels} onReloadAgentModels={loadAgentModels} systemNotifications={systemNotifications} onSystemNotificationsChange={changeSystemNotifications} workspaceConfig={workspaceConfig} onSaveWorkspace={saveDefaultWorkspace} onPickWorkspace={pickDefaultWorkspace} tr={tr} /></Suspense>}
           {settingsSection === 'comfyui' && comfyPlugin.renderSettings()}
           {settingsSection === 'ai-control' && aiControlPlugin.renderSettings()}
           {settingsSection === 'debate' && debatePlugin.renderSettings()}

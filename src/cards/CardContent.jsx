@@ -6,8 +6,8 @@ import { VaultCardBar } from "../plugins/vault-bridge/VaultCardBar.jsx";
 import { AgentControls } from "./AgentControls.jsx";
 import { ChangesPanel } from "./ChangesPanel.jsx";
 import { UsageLine } from "./UsageLine.jsx";
-import { ToolEvent } from "./ToolEvent.jsx";
-import { ActivityIcon } from "./ActivityIcon.jsx";
+import { ActionWorklog } from "../components/ActionWorklog.jsx";
+import { RunnerMark } from "../components/ModelMenu.jsx";
 
 // A finished "plan first" card: the plan's steps as a checklist, so only the kept ones are carried out.
 export function PlanReady({ node, tr, executePlan }) {
@@ -109,7 +109,7 @@ export function CardContent({
       {node.type !== "thought" && <div className="node-topline">
         <span className="node-kind">
           {node.type === "action"
-            ? copy.action
+            ? <span className="node-kind-runner">{node.actionRunner && <RunnerMark id={node.actionRunner} size="xs" />}<span>{node.model || copy.action}</span></span>
             : node.type === "thought"
               ? copy.idea
               : node.model}
@@ -320,69 +320,17 @@ export function CardContent({
           {compactPiSession && <button className="pi-history-open" title={tr("把这次会话的历史压缩成摘要，之后从这张卡片继续会更省 token", "Summarize this session's history so continuing from this card uses fewer tokens")} onClick={(event) => { event.stopPropagation(); void compactPiSession(node); }}>{tr("压缩会话", "Compact session")}</button>}
         </div>
       )}
-      {node.type === "action" && liveEvents.length > 0 && (
-        <section
-          className={`action-live-feed ${activityCollapsed ? "collapsed" : ""}`}
-        >
-          <header>
-            <button
-              className="activity-toggle"
-              aria-expanded={!activityCollapsed}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
-                toggleActivity(node);
-              }}
-            >
-              <span>{tr("行动动态", "Action activity")}</span>
-              <small>
-                {activityCollapsed
-                  ? tr(
-                      `${liveEvents.length} 条记录 · 已折叠`,
-                      `${liveEvents.length} entries · collapsed`,
-                    )
-                  : node.status === "running"
-                    ? tr("实时更新", "Live updates")
-                    : tr("执行记录", "Execution record")}
-              </small>
-              <i>⌄</i>
-            </button>
-          </header>
-          <div>
-            {liveEvents.filter((event) => event.type !== "config").map((event) => event.meta?.tool ? <ToolEvent key={event.id} event={event} tr={tr} /> : event.type === "status" ? (
-              // Progress notes ("snapshot taken", "approved"…) are quiet one-liners, not cards.
-              <p key={event.id} className="activity-status">{event.text}</p>
-            ) : (
-              <article key={event.id} className={event.type}>
-                <ActivityIcon kind={["thinking", "message", "user", "file", "stderr", "command"].includes(event.type) ? (event.type === "command" ? "bash" : event.type) : "status"} />
-                <span>
-                  <strong>
-                    {event.type === "thinking"
-                      ? tr("正在思考", "Thinking")
-                      : event.type === "command"
-                        ? tr("运行命令", "Running command")
-                        : event.type === "file"
-                          ? tr("修改文件", "Changing files")
-                          : event.type === "message"
-                            ? tr("阶段结果", "Step result")
-                            : event.type === "user"
-                              ? tr("你追加了指令", "You added an instruction")
-                            : event.type === "stderr"
-                              ? tr("终端错误", "Terminal error")
-                              : tr("终端输出", "Terminal output")}
-                  </strong>
-                  <small>{event.text}</small>
-                </span>
-              </article>
-            ))}
-          </div>
-          {node.execution?.terminal && (
-            <details className="action-terminal">
-              <summary>{tr("完整终端输出", "Full terminal output")}</summary>
-              <pre>{node.execution.terminal}</pre>
-            </details>
-          )}
-        </section>
+      {node.type === "action" && (liveEvents.length > 0 || node.status === "running") && (
+        <ActionWorklog
+          node={node}
+          events={liveEvents}
+          terminal={node.execution?.terminal || ""}
+          open={!activityCollapsed}
+          onToggle={() => toggleActivity(node)}
+          answerText={node.content || ""}
+          variant="card"
+          tr={tr}
+        />
       )}
       {node.type === "action" && node.compareGroup && (
         <button className="compare-open" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); openCompare(node.compareGroup); }}>

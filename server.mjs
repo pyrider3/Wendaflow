@@ -177,6 +177,8 @@ function emitAgentTerminalEvents(text, hooks = {}) {
   for (const line of String(text || '').split(/\r?\n/).filter(Boolean)) {
     try {
       const event = JSON.parse(line);
+      // Silently drop noisy telemetry / rate-limit / lifecycle housekeeping frames.
+      if (event.type === 'rate_limit_event') continue;
       // Antigravity (`agy --output-format stream-json`) NDJSON frames.
       if (event.event === 'init') {
         hooks.onEvent?.('status', 'Antigravity 已就绪');
@@ -191,15 +193,26 @@ function emitAgentTerminalEvents(text, hooks = {}) {
         } else if (/think|reason/i.test(st)) {
           const t = eventText(step.text_delta || step.thinking || step);
           if (t) hooks.onEvent?.('thinking', t);
-        } else if (/write|edit|replace|file/i.test(st)) {
-          hooks.onEvent?.('file', eventText(step.path || step.file_path || step.text_delta || st));
+        } else if (/write|edit|replace|file|view_file|read/i.test(st)) {
+          const isRead = /view|read/i.test(st);
+          const target = eventText(step.path || step.file_path || step.text_delta || st);
+          hooks.onEvent?.('file', target, { tool: isRead ? 'read' : /write/i.test(st) ? 'write' : 'edit', target, state: step.state === 'ERROR' ? 'error' : step.state === 'DONE' ? 'done' : 'running' });
+        } else if (/grep|find|search|list_dir/i.test(st)) {
+          const target = eventText(step.query || step.pattern || step.path || step.text_delta || st);
+          hooks.onEvent?.('command', target, { tool: /list_dir/i.test(st) ? 'ls' : /find/i.test(st) ? 'find' : 'grep', target, state: step.state === 'ERROR' ? 'error' : step.state === 'DONE' ? 'done' : 'running' });
         } else {
-          hooks.onEvent?.('command', eventText(step.command || step.tool || step.text_delta || st));
+          const target = eventText(step.command || step.tool || step.text_delta || st);
+          hooks.onEvent?.('command', target, { tool: 'bash', target, state: step.state === 'ERROR' ? 'error' : step.state === 'DONE' ? 'done' : 'running' });
         }
         continue;
       }
       if (event.event === 'result' && event.result) {
         if (event.result.response) hooks.onEvent?.('message', String(event.result.response));
+        continue;
+      }
+      if (event.type === 'error') {
+        const msg = eventText(event.message || event.error || event);
+        if (msg) hooks.onEvent?.('status', msg);
         continue;
       }
       const item = event.item || event;
@@ -209,9 +222,11 @@ function emitAgentTerminalEvents(text, hooks = {}) {
       } else if (type === 'command_execution' || type === 'command') {
         const command = eventText(item.command || item.cmd || item.text) || '运行命令';
         const output = eventText(item.aggregated_output || item.output);
-        hooks.onEvent?.('command', output ? `${command}\n${output}` : command);
+        const state = item.status === 'failed' || (typeof item.exit_code === 'number' && item.exit_code !== 0) ? 'error' : event.type === 'item.started' ? 'running' : 'done';
+        hooks.onEvent?.('command', output ? `${command}\n${output}` : command, { tool: 'bash', target: command, state, result: output || '' });
       } else if (type === 'file_change' || type === 'file_update') {
-        hooks.onEvent?.('file', eventText(item.path || item.file || item.changes || item.text) || '修改文件');
+        const target = eventText(item.path || item.file || item.changes || item.text) || '修改文件';
+        hooks.onEvent?.('file', target, { tool: 'edit', target, state: 'done' });
       } else if (type === 'agent_message') {
         hooks.onEvent?.('message', eventText(item) || eventText(event.text) || '正在生成说明');
       } else if (event.type === 'system') {
@@ -220,23 +235,41 @@ function emitAgentTerminalEvents(text, hooks = {}) {
       } else if (event.type === 'tool_call') {
         const toolName = event.tool_call ? Object.keys(event.tool_call)[0] : event.name || 'tool';
         const payload = event.tool_call?.[toolName]?.args || event.tool_call?.[toolName] || event.args || event;
-        const kind = /write|edit|patch/i.test(toolName) ? 'file' : 'command';
-        hooks.onEvent?.(kind, eventText(payload) || toolName);
-      } else if (event.type === 'assistant' && event.message?.content?.some?.((block) => block?.type === 'tool_use')) {
+        const lower = String(toolName).toLowerCase();
+        const mapped = /read|view/.test(lower) ? 'read' : /write/.test(lower) ? 'write' : /edit|patch|replace/.test(lower) ? 'edit' : /grep|search/.test(lower) ? 'grep' : /find|glob/.test(lower) ? 'find' : /ls|list/.test(lower) ? 'ls' : 'bash';
+        const target = eventText(payload) || toolName;
+        hooks.onEvent?.(mapped === 'bash' ? 'command' : 'file', target, { tool: mapped, target, state: 'done' });
+      } else if (event.type === 'assistant' && Array.isArray(event.message?.content)) {
         for (const block of event.message.content) {
-          if (block?.type === 'tool_use') hooks.onEvent?.('command', toolUseText(block));
-          else { const text = eventText(block); if (text) hooks.onEvent?.('message', text); }
+          if (block?.type === 'thinking' && (block.thinking || block.text)) {
+            hooks.onEvent?.('thinking', String(block.thinking || block.text));
+          } else if (block?.type === 'tool_use') {
+            const name = String(block.name || '').toLowerCase();
+            const mapped = name === 'read' ? 'read' : name === 'edit' || name === 'multiedit' ? 'edit' : name === 'write' ? 'write' : name === 'grep' || name === 'websearch' ? 'grep' : name === 'glob' ? 'find' : name === 'ls' ? 'ls' : 'bash';
+            const target = toolUseText(block);
+            hooks.onEvent?.(mapped === 'bash' ? 'command' : 'file', target, { tool: mapped, target, state: 'done' });
+          } else {
+            const text = eventText(block);
+            if (text) hooks.onEvent?.('message', text);
+          }
         }
-      } else if (event.type === 'assistant' || event.type === 'stream_event') {
-        const delta = event.event?.delta?.text || event.delta?.text || event.message?.content?.map?.(eventText).join('\n') || eventText(event.message) || eventText(event);
-        if (delta) hooks.onEvent?.('message', delta);
+      } else if (event.type === 'stream_event') {
+        const deltaType = event.event?.delta?.type;
+        if (deltaType === 'thinking_delta' && event.event?.delta?.thinking) {
+          hooks.onEvent?.('thinking', String(event.event.delta.thinking));
+        } else {
+          const delta = event.event?.delta?.text || event.delta?.text || '';
+          if (delta) hooks.onEvent?.('message', delta);
+        }
       } else if (event.type === 'tool_use' || event.type === 'tool_result') {
-        hooks.onEvent?.('command', eventText(event.tool_input || event.input || event.content || event));
+        const target = eventText(event.tool_input || event.input || event.content || event);
+        hooks.onEvent?.('command', target, { tool: 'bash', target, state: 'done' });
       } else if (type === 'thread.started' || type === 'turn.started' || type === 'turn.completed' || type === 'item.started' || type === 'item.completed') {
-        // Codex JSONL wraps the actionable item in `item`; retain lifecycle
-        // frames too so the timeline agrees with its CLI instead of inventing
-        // generic "terminal output" rows.
-        hooks.onEvent?.('status', eventText(item) || type.replace('.', ' · '));
+        const detail = eventText(item);
+        if (detail) hooks.onEvent?.('status', detail);
+      } else if (event.type === 'result') {
+        // Final summary frame handled on close.
+        continue;
       } else {
         hooks.onEvent?.('terminal', line);
       }
@@ -922,6 +955,242 @@ async function detectAgents(commands = '') {
   return { codex, claude, pi, deepseek, antigravity, cursor };
 }
 
+const agentModelsCache = new Map();
+
+function inferModelProvider(id, label = '', fallback = '') {
+  const key = `${id} ${label}`.toLowerCase();
+  if (/claude|anthropic|sonnet|opus|haiku/.test(key)) return 'Anthropic';
+  if (/gemini|google|orchestrator/.test(key)) return 'Google';
+  if (/grok|xai/.test(key)) return 'xAI';
+  if (/gpt|openai|\bo[134]\b|codex/.test(key)) return 'OpenAI';
+  if (/deepseek/.test(key)) return 'DeepSeek';
+  if (/qwen|qwq/.test(key)) return 'Qwen';
+  return fallback;
+}
+
+function parseCliModelLines(raw, fallbackProvider = '') {
+  const clean = String(raw || '').replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+  const seen = new Set();
+  const items = [];
+  for (const line of clean.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || /^(fetching|loading|available|models|tip:|error:|usage:|run |note:|-{3,}|={3,})/i.test(trimmed)) continue;
+    let id = '';
+    let label = '';
+    if (trimmed.includes('\t')) {
+      const parts = trimmed.split(/\t+/).map((p) => p.trim()).filter(Boolean);
+      id = parts[0] || '';
+      label = parts[1] || id;
+    } else {
+      const match = trimmed.match(/^([a-z0-9][a-z0-9._:/-]{1,80})(?:\s+[-–—]\s+|\s{2,})(.+)$/i);
+      if (match) {
+        id = match[1].trim();
+        label = match[2].replace(/\s*\((current|default)\)\s*$/i, '').trim() || id;
+      } else if (/^[a-z0-9][a-z0-9._:/-]{1,64}$/i.test(trimmed)) {
+        id = trimmed;
+        label = trimmed;
+      }
+    }
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    items.push({ id, label: label || id, provider: inferModelProvider(id, label, fallbackProvider) });
+  }
+  return items;
+}
+
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+function collapseAntigravityModels(items) {
+  const grouped = new Map();
+  const order = [];
+  for (const item of items) {
+    const m = String(item.id || '').match(/^(.+?)-(low|medium|high|xhigh|max)$/i);
+    if (m) {
+      const baseId = m[1];
+      const tier = m[2].toLowerCase();
+      const baseLabel = String(item.label || baseId).replace(/\s*\((low|medium|high|xhigh|max)\)\s*$/i, '').trim() || baseId;
+      let entry = grouped.get(baseId);
+      if (!entry) {
+        entry = { id: baseId, label: baseLabel, provider: item.provider, efforts: [], variants: {}, defaultVariant: '' };
+        grouped.set(baseId, entry);
+        order.push(entry);
+      }
+      if (!entry.efforts.includes(tier)) entry.efforts.push(tier);
+      entry.variants[tier] = item.id;
+    } else {
+      if (!grouped.has(item.id)) {
+        const entry = { id: item.id, label: item.label || item.id, provider: item.provider, efforts: [], variants: {}, defaultVariant: item.id };
+        grouped.set(item.id, entry);
+        order.push(entry);
+      }
+    }
+  }
+  for (const entry of order) {
+    if (entry.efforts.length) {
+      entry.efforts.sort((a, b) => EFFORT_ORDER.indexOf(a) - EFFORT_ORDER.indexOf(b));
+      entry.defaultVariant = entry.variants.high || entry.variants.medium || entry.variants[entry.efforts[entry.efforts.length - 1]] || entry.id;
+    }
+  }
+  return order;
+}
+
+async function readCodexLocalModels() {
+  const codexDir = path.join(os.homedir(), '.codex');
+  const candidates = [];
+  try {
+    const cfg = await readFile(path.join(codexDir, 'config.toml'), 'utf8');
+    const match = cfg.match(/^\s*model_catalog_json\s*=\s*"([^"]+)"/m);
+    if (match?.[1]) candidates.push(match[1]);
+  } catch {}
+  candidates.push(path.join(codexDir, 'models_cache.json'));
+  for (const file of candidates) {
+    try {
+      const parsed = JSON.parse(await readFile(file, 'utf8'));
+      const list = Array.isArray(parsed) ? parsed : (parsed.models || parsed.data || []);
+      const seen = new Set();
+      const models = [];
+      for (const item of list) {
+        const id = String(item?.slug || item?.id || '').trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const label = String(item?.display_name || item?.name || id).trim();
+        const efforts = Array.isArray(item?.supported_reasoning_levels)
+          ? item.supported_reasoning_levels.map((r) => String(r?.effort || r || '').toLowerCase()).filter(Boolean)
+          : [];
+        models.push({ id, label, provider: inferModelProvider(id, label, 'OpenAI'), ...(efforts.length ? { efforts } : {}) });
+      }
+      if (models.length) return { models, source: 'live' };
+    } catch {}
+  }
+  return { models: [], source: 'fallback' };
+}
+
+async function readClaudeLocalModels() {
+  const base = [
+    { id: 'fable', label: 'Claude Fable', provider: 'Anthropic', pinned: true },
+    { id: 'opus', label: 'Claude Opus', provider: 'Anthropic', pinned: true },
+    { id: 'sonnet', label: 'Claude Sonnet', provider: 'Anthropic', pinned: true },
+    { id: 'haiku', label: 'Claude Haiku', provider: 'Anthropic', pinned: true },
+    { id: 'claude-fable-5-1', label: 'Claude Fable 5.1', provider: 'Anthropic' },
+    { id: 'claude-fable-5', label: 'Claude Fable 5', provider: 'Anthropic' },
+    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', provider: 'Anthropic' },
+    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', provider: 'Anthropic' },
+    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', provider: 'Anthropic' },
+    { id: 'claude-opus-4-6', label: 'Claude Opus 4.6', provider: 'Anthropic' },
+    { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', provider: 'Anthropic' },
+    { id: 'claude-opus-4-5', label: 'Claude Opus 4.5', provider: 'Anthropic' },
+    { id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5', provider: 'Anthropic' },
+    { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', provider: 'Anthropic' },
+  ];
+  const seen = new Set(base.map((m) => m.id));
+  try {
+    const raw = JSON.parse(await readFile(path.join(os.homedir(), '.claude', 'settings.json'), 'utf8'));
+    const extra = [
+      ...(raw?.model ? [raw.model] : []),
+      ...Object.keys(raw?.modelSettings || {}),
+    ];
+    for (const id of extra) {
+      const clean = String(id || '').trim();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      base.unshift({ id: clean, label: clean, provider: inferModelProvider(clean, clean, 'Anthropic'), pinned: true });
+    }
+  } catch {}
+  return { models: base, source: 'live' };
+}
+
+async function listAgentModels({ runner = '', command = '', apiKey = '', force = false } = {}) {
+  const key = `${runner}::${command || ''}::${apiKey ? '1' : '0'}`;
+  const cached = !force && agentModelsCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const runProbe = (cmd, args, extraEnv = {}) => new Promise((resolve) => {
+    if (!cmd) return resolve({ ok: false, stdout: '', stderr: 'CLI not found' });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (res) => { if (!settled) { settled = true; clearTimeout(timer); resolve(res); } };
+    const child = spawn(cmd, args, {
+      env: { ...process.env, ...extraEnv },
+      windowsHide: true,
+      shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd),
+    });
+    const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} finish({ ok: false, stdout, stderr: 'timeout' }); }, 9000);
+    child.stdout?.on('data', (d) => { stdout += d.toString('utf8'); });
+    child.stderr?.on('data', (d) => { stderr += d.toString('utf8'); });
+    child.on('error', (err) => finish({ ok: false, stdout, stderr: err.message }));
+    child.on('close', (code) => finish({ ok: code === 0, stdout, stderr }));
+  });
+
+  let value = { runner, models: [], source: 'fallback' };
+  if (runner === 'antigravity') {
+    const cmd = await resolveAntigravityCommand(command || '');
+    const res = await runProbe(cmd, ['models']);
+    const rawModels = parseCliModelLines(res.stdout, 'Antigravity');
+    const models = collapseAntigravityModels(rawModels);
+    value = models.length ? { runner, models, rawModels, source: 'live' } : { runner, models: [], rawModels: [], source: 'fallback', error: (res.stderr || '').trim().split(/\r?\n/)[0] || '' };
+  } else if (runner === 'cursor') {
+    const cmd = await resolveCursorCommand(command || '');
+    const res = await runProbe(cmd, ['models'], apiKey ? { CURSOR_API_KEY: String(apiKey) } : {});
+    const models = parseCliModelLines(res.stdout, 'Grok Build');
+    value = models.length ? { runner, models, source: 'live' } : { runner, models: [], source: 'fallback', error: (res.stderr || '').trim().split(/\r?\n/)[0] || '' };
+  } else if (runner === 'codex') {
+    const local = await readCodexLocalModels();
+    value = { runner, ...local };
+  } else if (runner === 'claude') {
+    const local = await readClaudeLocalModels();
+    value = { runner, ...local };
+  }
+  agentModelsCache.set(key, { value, expiresAt: Date.now() + (value.models.length ? 90_000 : 15_000) });
+  return value;
+}
+
+async function resolveAntigravityModelArgs(model = '', effort = '', command = '') {
+  const cleanModel = String(model || '').trim();
+  const cleanEffort = String(effort || '').trim().toLowerCase();
+  const catalog = await listAgentModels({ runner: 'antigravity', command }).catch(() => ({ models: [], rawModels: [] }));
+  const models = catalog.models || [];
+  const rawSet = new Set((catalog.rawModels || []).map((m) => m.id));
+
+  if (!cleanModel) {
+    // Using CLI default model: only pass --effort if explicitly set (fallback max -> xhigh if needed).
+    const safeEffort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(cleanEffort) ? cleanEffort : '';
+    return safeEffort ? ['--effort', safeEffort] : [];
+  }
+
+  // Case 1: Model matches a collapsed base family (e.g. `gemini-4-neon` + `xhigh` -> `gemini-4-neon-xhigh`).
+  const family = models.find((m) => m.id === cleanModel);
+  if (family) {
+    if (family.efforts?.length) {
+      const target = (cleanEffort && family.variants?.[cleanEffort])
+        || (cleanEffort === 'max' && family.variants?.xhigh)
+        || family.variants?.high
+        || family.defaultVariant;
+      if (target) return ['--model', target];
+    }
+    // Non-effort model (e.g. orchestrator): never pass --effort.
+    return ['--model', cleanModel];
+  }
+
+  // Case 2: Model already carries an effort suffix (e.g. `gemini-4-neon-high`).
+  // Never pass a conflicting `--effort` alongside a suffixed `--model`; remap suffix if user chose another valid tier.
+  const suffixed = cleanModel.match(/^(.+?)-(low|medium|high|xhigh|max)$/i);
+  if (suffixed) {
+    const base = suffixed[1];
+    const desired = cleanEffort === 'max' && !rawSet.has(`${base}-max`) && rawSet.has(`${base}-xhigh`)
+      ? `${base}-xhigh`
+      : (cleanEffort ? `${base}-${cleanEffort}` : cleanModel);
+    if (rawSet.has(desired)) return ['--model', desired];
+    return ['--model', cleanModel];
+  }
+
+  // Case 3: Custom or raw model ID. If `${cleanModel}-${cleanEffort}` exists in live models, use it without `--effort`.
+  if (cleanEffort && rawSet.has(`${cleanModel}-${cleanEffort}`)) {
+    return ['--model', `${cleanModel}-${cleanEffort}`];
+  }
+  return ['--model', cleanModel, ...(cleanEffort ? ['--effort', cleanEffort] : [])];
+}
+
 
 // A typed folder path (absolute, or starting with ~/) that exists and is a directory.
 async function validateDirectory(typed) {
@@ -1018,7 +1287,7 @@ async function runCodex(prompt, images = [], files = [], workspace = process.cwd
     const codexScript = process.platform === 'win32' ? path.join(process.env.APPDATA || '', 'npm', 'node_modules', '@openai', 'codex', 'bin', 'codex.js') : null;
     const executable = codexScript ? process.execPath : 'codex';
     const accessMode = ['read-only', 'workspace-write', 'auto-review', 'full-access'].includes(options.accessMode) ? options.accessMode : (options.sandbox || 'workspace-write');
-    const reasoning = ['low', 'medium', 'high', 'xhigh'].includes(options.reasoning) ? options.reasoning : 'high';
+    const reasoning = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(options.reasoning) ? options.reasoning : 'high';
     const permissionArgs = accessMode === 'full-access' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['--sandbox', accessMode === 'read-only' ? 'read-only' : 'workspace-write', ...(accessMode === 'auto-review' ? ['--approve-for-me'] : [])];
     const args = [...(codexScript ? [codexScript] : []), 'exec', '--json', ...(options.ephemeral === false ? [] : ['--ephemeral']), '--skip-git-repo-check', ...permissionArgs, ...(options.profile ? ['--profile', String(options.profile)] : []), ...(options.model ? ['--model', String(options.model)] : []), '-c', `model_reasoning_effort="${reasoning}"`, '-C', resolvedWorkspace, ...(attachmentDir ? ['--add-dir', attachmentDir] : []), ...(options.addDir ? ['--add-dir', path.resolve(String(options.addDir))] : []), ...(imagePaths.length ? ['-i', ...imagePaths] : []), '-'];
     // Electron itself has no console. A console program spawned directly from
@@ -1035,13 +1304,33 @@ async function runCodex(prompt, images = [], files = [], workspace = process.cwd
     child.stdin.end(effectivePrompt);
     const decoder = createAgentEventDecoder(hooks);
     child.stdout.on('data', (chunk) => { const text = chunk.toString(); decoder.push(text); if (stdout.length < 2_000_000) stdout += text; });
-    child.stderr.on('data', (chunk) => { const text = chunk.toString(); hooks.onEvent?.('stderr', text); if (stderr.length < 20_000) stderr += text; });
+    child.stderr.on('data', (chunk) => {
+      const text = chunk.toString();
+      if (stderr.length < 20_000) stderr += text;
+      const clean = text.trim();
+      if (clean && !/codex_api::endpoint::responses_websocket:\s*failed to connect/i.test(clean)) {
+        hooks.onEvent?.('stderr', clean);
+      }
+    });
     child.on('error', reject);
-    child.on('close', (code) => {
+    child.on('close', async (code) => {
       decoder.flush();
       const messages = stdout.split(/\r?\n/).filter(Boolean).flatMap((line) => { try { const event = JSON.parse(line); const text = event.item?.type === 'agent_message' ? event.item.text : event.type === 'agent_message' ? event.text : ''; return text ? [text] : []; } catch { return []; } });
-      if (code !== 0) reject(new Error(stderr.trim() || `Codex 退出码 ${code}`));
-      else resolve({ output: messages.at(-1) || 'Codex 已完成任务。', terminal: stdout.split(/\r?\n/).filter(Boolean).slice(-80).join('\n') });
+      if (code !== 0) {
+        const combined = `${stderr}\n${stdout}`;
+        if (/connection refused|os error 111|failed to connect to responses websocket/i.test(combined)) {
+          let baseUrl = '';
+          try {
+            const cfg = await readFile(path.join(os.homedir(), '.codex', 'config.toml'), 'utf8');
+            baseUrl = cfg.match(/^\s*openai_base_url\s*=\s*"([^"]+)"/m)?.[1] || '';
+          } catch {}
+          reject(new Error(baseUrl
+            ? `无法连接到 Codex 配置的接口（${baseUrl}，连接被拒绝）。请先启动对应的本地网关/代理，或在 ~/.codex/config.toml 中检查 openai_base_url。`
+            : `Codex 无法连接到模型接口（Connection refused）。请检查网络、代理或 ~/.codex/config.toml 配置。`));
+        } else {
+          reject(new Error(stderr.trim() || `Codex 退出码 ${code}`));
+        }
+      } else resolve({ output: messages.at(-1) || 'Codex 已完成任务。', terminal: stdout.split(/\r?\n/).filter(Boolean).slice(-80).join('\n') });
     });
     });
   } finally {
@@ -1074,26 +1363,29 @@ async function runCliAgent(runner, prompt, images = [], files = [], workspace = 
       : options.permissionMode === 'force'
         ? ['--force']
         : [];
+  const agyModelArgs = runner === 'antigravity'
+    ? await resolveAntigravityModelArgs(options.model || '', options.effort || '', options.command || '')
+    : [];
   const definitions = {
     // On Windows the npm CLI is a .cmd shim. Spawning the bare name with a
     // shell gives inconsistent quoting and often fails only from Electron.
     claude: {
       command: claudeCommand,
       missingMessage: '找不到 Claude Code CLI。请安装 Claude Code，或设置环境变量 CLAUDE_CLI 为可执行文件路径。',
-      args: ['-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', ...(options.maxTurns ? ['--max-turns', String(options.maxTurns)] : []), ...(options.model ? ['--model', String(options.model)] : []), ...(options.permissionMode && options.permissionMode !== 'default' ? ['--permission-mode', String(options.permissionMode)] : [])],
+      args: ['-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', ...(options.maxTurns ? ['--max-turns', String(options.maxTurns)] : []), ...(options.model ? ['--model', String(options.model)] : []), ...(options.effort ? ['--effort', String(options.effort)] : []), ...(options.permissionMode && options.permissionMode !== 'default' ? ['--permission-mode', String(options.permissionMode)] : [])],
       stdin: true,
       shell: process.platform === 'win32',
     },
     antigravity: {
       command: agyCommand,
-      missingMessage: '找不到 Antigravity CLI（agy）。请先安装 agy，或在 设置 → 行动模式 → 其他执行器 中指定可执行文件路径。',
-      args: ['--output-format', 'stream-json', ...agyModeArgs, ...(options.model ? ['--model', String(options.model)] : []), ...(options.effort ? ['--effort', String(options.effort)] : []), ...(options.sandbox ? ['--sandbox'] : []), '--print', effectivePrompt],
+      missingMessage: '找不到 Antigravity CLI（agy）。请先安装 agy，或在 设置 → 行动模式 中指定可执行文件路径。',
+      args: ['--output-format', 'stream-json', ...agyModeArgs, ...agyModelArgs, ...(options.sandbox ? ['--sandbox'] : []), '--print', effectivePrompt],
       stdin: false,
       shell: false,
     },
     cursor: {
       command: cursorCommand,
-      missingMessage: '找不到 Grok Build (Cursor) CLI（grok / cursor-agent / agent）。请先安装，或在 设置 → 行动模式 → 其他执行器 中指定可执行文件路径。',
+      missingMessage: '找不到 Grok Build (Cursor) CLI（grok / cursor-agent / agent）。请先安装，或在 设置 → 行动模式 中指定可执行文件路径。',
       args: ['-p', '--output-format', 'stream-json', '--stream-partial-output', ...cursorModeArgs, ...(options.model ? ['--model', String(options.model)] : []), effectivePrompt],
       stdin: false,
       shell: false,
@@ -1513,6 +1805,10 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'POST' && req.url === '/agents/detect') {
     try { const body = await readJson(req); reply(res, 200, await detectAgents(body)); } catch (error) { reply(res, 400, { error: error.message }); }
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/agents/models') {
+    try { const body = await readJson(req); reply(res, 200, await listAgentModels(body)); } catch (error) { reply(res, 400, { error: error.message }); }
     return;
   }
   if (req.method === 'POST' && req.url === '/resolve-directory') {
