@@ -129,9 +129,14 @@ fn main() {
                 script.push_str(include_str!("smoke.js"));
             }
             start(app.handle().clone());
+            // The window buttons are part of the page, so the window must not open larger than the screen.
+            let (width, height) = app.primary_monitor().ok().flatten().map_or((1440.0, 920.0), |monitor| {
+                let free = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
+                ((free.width * 0.94).clamp(760.0, 1440.0), (free.height * 0.92).clamp(560.0, 920.0))
+            });
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("boot.html".into()))
                 .title("Wendaflow")
-                .inner_size(1440.0, 920.0)
+                .inner_size(width, height)
                 .min_inner_size(760.0, 560.0)
                 .center()
                 // Files dropped on the canvas are handled by the page itself.
