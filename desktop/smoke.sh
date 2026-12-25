@@ -37,7 +37,7 @@ cat "$work/data/backend.log" || true
 cat "$WENDAFLOW_SMOKE"
 node -e '
 const r = JSON.parse(require("fs").readFileSync(process.env.WENDAFLOW_SMOKE, "utf8"));
-const checks = { page: r.buttons > 3, backend: r.health?.body?.ok === true, canvases: Array.isArray(r.canvases?.body?.canvases), pi: r.agents?.body?.pi?.installed === true };
+const checks = { window: !!r.window?.state && (r.window.kind === "mac" || (r.window.kind === "frameless" && r.window.buttons)), page: r.buttons > 3, backend: r.health?.body?.ok === true, canvases: Array.isArray(r.canvases?.body?.canvases), pi: r.agents?.body?.pi?.installed === true };
 console.log(checks);
 process.exit(Object.values(checks).every(Boolean) ? 0 : 1);
 '

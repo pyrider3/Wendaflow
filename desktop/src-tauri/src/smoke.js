@@ -7,6 +7,8 @@ if (location.pathname.endsWith('index.html')) setTimeout(async () => {
   report.cloud = await get('/cloud/session', { credentials: 'include' });
   report.agents = await get('/agents/detect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   report.buttons = document.querySelectorAll('#root button').length;
+  const buttons = document.getElementById('window-buttons')?.getBoundingClientRect();
+  report.window = { kind: document.documentElement.dataset.window, state: document.documentElement.dataset.windowState, buttons: !!buttons && buttons.width > 90 && buttons.right <= innerWidth };
   report.text = document.body.innerText.slice(0, 400);
   await window.__TAURI_INTERNALS__.invoke('smoke_report', { report: JSON.stringify(report, null, 2) });
 }, 4000);

@@ -147,7 +147,7 @@ fn main() {
             let window = window
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
-                .traffic_light_position(tauri::LogicalPosition::new(20.0, 31.0));
+                .traffic_light_position(tauri::LogicalPosition::new(20.0, 35.0));
             #[cfg(not(target_os = "macos"))]
             let window = window.decorations(false).shadow(true);
             let window = window.build()?;

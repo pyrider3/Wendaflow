@@ -35,15 +35,16 @@
   window.addEventListener('click', (event) => { if (!event.defaultPrevented && take(event.target?.closest?.('a[href]'))) event.preventDefault(); });
 
   // No system title bar: the app's top bar moves the window, and Windows and Linux get their own buttons.
-  // src/components/desktop-window.css makes room for them.
-  const mac = /Mac/.test(navigator.platform), root = document.documentElement;
+  // src/components/desktop-window.css makes room for them. On Windows this script runs before <html> exists,
+  // so the page's elements are only looked up when needed.
+  const mac = /Mac/.test(navigator.platform);
   const act = (action) => void invoke('window_action', { action });
   const BAND = 60;
   const CLICKABLE = 'a,button,input,select,textarea,label,summary,[contenteditable]:not([contenteditable="false"]),[tabindex]:not([tabindex="-1"]),[draggable="true"],[role="button"],[role="menuitem"],[role="tab"],[role="switch"],[role="option"],.node,.group-frame';
   const inBand = (event) => event.button === 0 && event.isPrimary !== false && event.clientY < BAND && event.target instanceof Element && !event.target.closest(CLICKABLE);
   // The top of the canvas and the top bar always move the window. Elsewhere (a dialog's backdrop, say) a plain
   // click keeps its meaning and only a real drag moves it.
-  const isBar = (target) => target === root || target === document.body || target.closest('.topbar, .cm-topbar, .cm-sidebar-top') || target.closest('.canvas');
+  const isBar = (target) => target === document.documentElement || target === document.body || target.closest('.topbar, .cm-topbar, .cm-sidebar-top') || target.closest('.canvas');
   // A double click there must not select nearby text.
   window.addEventListener('mousedown', (event) => { if (inBand(event) && isBar(event.target)) event.preventDefault(); }, true);
   let pressed = null;
@@ -64,14 +65,15 @@
     event.stopImmediatePropagation(); act('zoom');
   }, true);
 
-  const refresh = async () => { root.dataset.windowState = await invoke('window_state'); };
+  const refresh = async () => { document.documentElement.dataset.windowState = await invoke('window_state'); };
   let resized = 0;
   window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(refresh, 80); });
   const dress = () => {
-    root.dataset.window = mac ? 'mac' : 'frameless';
+    document.documentElement.dataset.window = mac ? 'mac' : 'frameless';
     void refresh();
     if (mac) return;
     const zh = /^zh/i.test(navigator.language), host = document.createElement('div'), shadow = host.attachShadow({ mode: 'closed' });
+    host.id = 'window-buttons';
     host.style.cssText = 'position:fixed;top:0;right:0;z-index:2147483000;color:var(--sx-text,var(--ink,#26302b))';
     shadow.innerHTML = `<style>
       div { display: flex; gap: 2px; padding: 17px 14px 0 0; }
