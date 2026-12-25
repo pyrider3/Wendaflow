@@ -19,7 +19,23 @@ function message(text, error = false) {
   window.clearTimeout(message.timer);
   message.timer = window.setTimeout(() => { target.textContent = ''; }, 6000);
 }
-function values() { return { port: Number($('#port').value || 8788), adminToken: $('#token').value.trim() }; }
+function values() {
+  return {
+    mode: $('#mode').value === 'local' ? 'local' : 'remote',
+    publicUrl: $('#publicUrl').value.trim() || 'https://wendaflow.qnjyxh.xyz',
+    port: Number($('#port').value || 8788),
+    adminToken: $('#token').value.trim(),
+  };
+}
+function syncModeFields() {
+  const isLocal = $('#mode').value === 'local';
+  $('#portField').hidden = !isLocal;
+  $('#localProcessControls').hidden = !isLocal;
+  $('#publicUrl').readOnly = isLocal;
+  $('#serverHint').innerHTML = isLocal
+    ? '本机模式可在本地启动测试服务；如需公网访问需配置反向代理指向 <code>http://127.0.0.1:' + ($('#port').value || 8788) + '</code>。'
+    : '线上模式下填写服务器 <code>/etc/wendaflow-notify.env</code> 中的管理密钥即可直接管理。';
+}
 function updateAudience() {
   const audience = $('#audience').value;
   $('#deviceTarget').hidden = audience !== 'device';
@@ -52,20 +68,48 @@ async function refreshDevices() {
 function escapeHtml(value) { return String(value).replace(/[&<>'"]/g, (character) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' }[character])); }
 async function refresh() {
   const status = await window.notificationManager.status();
-  const live = status.running;
-  $('#status').className = `service-chip ${live ? 'online' : 'offline'}`;
-  $('#status span').textContent = live ? `服务运行中 · ${status.onlineDevices || 0} 台设备在线` : '服务未启动';
-  $('#serverLabel').textContent = live ? '通知服务正在运行' : '服务尚未启动';
-  $('#serverDetail').textContent = `端口 ${status.port} · ${live ? '等待客户端连接' : '本机运行'}`;
-  $('#start').disabled = live;
-  $('#stop').disabled = !live;
-  $('#overviewState').textContent = live ? '运行中' : '离线';
-  $('#overviewStorage').textContent = status.storage || '本地存储';
-  $('#overviewDevices').textContent = status.registeredDevices || 0;
-  $('#overviewOnline').textContent = status.onlineDevices || 0;
+  const isRemote = status.mode !== 'local';
+  const live = Boolean(status.running);
+  const authorized = live && !status.needsToken && !status.authError;
+  $('#status').className = `service-chip ${authorized ? 'online' : 'offline'}`;
+  $('#status span').textContent = authorized
+    ? `${isRemote ? '线上服务运行中' : '服务运行中'} · ${status.onlineDevices || 0} 台设备在线`
+    : status.authError
+      ? '管理密钥无效'
+      : status.needsToken
+        ? '请填写管理密钥'
+        : isRemote
+          ? '无法连接线上服务'
+          : '服务未启动';
+  $('#serverLabel').textContent = authorized
+    ? (isRemote ? '已连接线上通知服务' : '通知服务正在运行')
+    : status.authError
+      ? '管理密钥校验失败'
+      : status.needsToken
+        ? '线上服务在线 · 待鉴权'
+        : isRemote
+          ? '无法连接线上服务'
+          : '服务尚未启动';
+  $('#serverDetail').textContent = isRemote
+    ? `${status.base || 'https://wendaflow.qnjyxh.xyz'} · 远程托管`
+    : `端口 ${status.port} · ${live ? '等待客户端连接' : '本机运行'}`;
+  $('#start').disabled = live || isRemote;
+  $('#stop').disabled = !live || isRemote;
+  $('#overviewState').textContent = authorized ? '运行中' : status.authError ? '密钥错误' : status.needsToken ? '待配置密钥' : '离线';
+  $('#overviewStorage').textContent = status.storage || (isRemote ? '远程服务' : '本地存储');
+  $('#overviewDevices').textContent = authorized ? (status.registeredDevices || 0) : '—';
+  $('#overviewOnline').textContent = authorized ? (status.onlineDevices || 0) : '—';
   $('#overviewUptime').textContent = status.uptimeSeconds ? `${Math.floor(status.uptimeSeconds / 60)} 分钟` : '—';
   $('#overviewMemory').textContent = status.memoryBytes ? `${Math.round(status.memoryBytes / 1024 / 1024)} MB 内存` : '—';
-  $('#healthSummary').textContent = live ? `服务正常，${status.onlineDevices || 0} 台设备实时在线，${status.registeredDevices || 0} 台设备已登记。` : '服务未启动。请在“服务设置”中启动并检查 Tunnel。';
+  $('#healthSummary').textContent = authorized
+    ? `服务正常，${status.onlineDevices || 0} 台设备实时在线，${status.registeredDevices || 0} 台设备已登记。`
+    : status.authError
+      ? '线上服务可达，但管理密钥不匹配。请核对服务器 /etc/wendaflow-notify.env 中的 WENDAFLOW_ADMIN_TOKEN。'
+      : status.needsToken
+        ? '线上服务可达。请在“服务设置”中填入管理密钥后保存。'
+        : isRemote
+          ? `无法连接到 ${status.base || 'https://wendaflow.qnjyxh.xyz'}，请检查网络或服务器状态。`
+          : '服务未启动。请在“服务设置”中启动本机服务。';
 }
 async function save() {
   settings = await window.notificationManager.saveSettings(values());
@@ -78,9 +122,11 @@ async function save() {
 }
 async function init() {
   settings = await window.notificationManager.settings();
-  $('#publicUrl').value = 'https://wendaflow.qnjyxh.xyz';
+  $('#mode').value = settings.mode === 'local' ? 'local' : 'remote';
+  $('#publicUrl').value = settings.publicUrl || 'https://wendaflow.qnjyxh.xyz';
   $('#port').value = settings.port || 8788;
   $('#token').value = settings.adminToken || '';
+  syncModeFields();
   await refresh();
   try {
     const release = await window.notificationManager.release();
@@ -90,8 +136,10 @@ async function init() {
   } catch { /* The server may not be running on first launch. */ }
   updateAudience();
   clearCampaignEditor();
-  await refreshCampaigns();
+  await Promise.allSettled([refreshCampaigns(), refreshDevices(), refreshAudit()]);
 }
+
+$('#mode').addEventListener('change', syncModeFields);
 
 $('#generateToken').addEventListener('click', () => { $('#token').value = token(); message('已生成新的管理密钥。记得点击“保存设置”。'); });
 $('#save').addEventListener('click', () => save().catch((error) => message(error.message, true)));

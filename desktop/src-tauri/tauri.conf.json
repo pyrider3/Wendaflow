@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Wendaflow",
+  "version": "version.json",
+  "identifier": "xyz.qnjyxh.wendaflow",
+  "build": { "frontendDist": "../staged/ui" },
+  "app": { "windows": [], "security": { "csp": null } },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "nsis", "app", "dmg"],
+    "resources": { "../staged/app/": "app/" },
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "category": "Productivity",
+    "publisher": "pyrider3",
+    "homepage": "https://wendaflow.qnjyxh.xyz",
+    "license": "AGPL-3.0-only",
+    "shortDescription": "AI conversations on a branching canvas",
+    "linux": {
+      "deb": { "depends": ["curl", "tar", "xz-utils"] },
+      "rpm": { "depends": ["curl", "tar", "xz"] }
+    },
+    "macOS": { "minimumSystemVersion": "13.5", "signingIdentity": "-" },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installMode": "currentUser", "languages": ["SimpChinese", "English"], "displayLanguageSelector": false }
+    }
+  }
+}

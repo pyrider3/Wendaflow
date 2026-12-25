@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Wendaflow</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f4f6f2; --ink: #26302b; --soft: #66736c; --line: #d8dfd9; --mark: #5b9b7c; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111312; --ink: #e8ece9; --soft: #98a39c; --line: #2b312e; } }
+  body { margin: 0; height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 15px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  main { width: min(420px, 80vw); text-align: center; }
+  img { width: 64px; height: 64px; }
+  p { margin: 16px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+  small { color: var(--soft); }
+  #bar { margin-top: 18px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: var(--mark); }
+  button { margin-top: 18px; padding: 8px 20px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <img src="./wonderful-mark.svg" alt="">
+  <p id="text">正在启动 Wendaflow…</p>
+  <small id="note"></small>
+  <div id="bar" hidden><i></i></div>
+  <button id="retry" hidden>重试 · Retry</button>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const zh = /^zh/i.test(navigator.language);
+  if (!zh) $('text').textContent = 'Starting Wendaflow…';
+  const call = (name) => window.__TAURI_INTERNALS__.invoke(name);
+  $('retry').onclick = () => { $('retry').hidden = true; $('text').textContent = zh ? '正在启动 Wendaflow…' : 'Starting Wendaflow…'; $('note').textContent = ''; call('start').then(poll); };
+  async function poll() {
+    const state = await call('boot_state');
+    if (state.stage === 'ready') { location.replace('./index.html'); return; }
+    $('bar').hidden = state.stage !== 'download';
+    if (state.stage === 'download') {
+      const mb = (n) => (n / 1048576).toFixed(0);
+      $('text').textContent = zh ? '第一次打开，正在下载运行组件' : 'First launch: downloading a runtime component';
+      $('note').textContent = `Node.js · ${mb(state.done)} / ${mb(state.total)} MB`;
+      $('bar').firstElementChild.style.width = `${Math.min(100, state.done / state.total * 100)}%`;
+    }
+    if (state.stage === 'failed') { $('text').textContent = zh ? '没能启动' : 'Could not start'; $('note').textContent = state.error; $('retry').hidden = false; return; }
+    setTimeout(poll, 150);
+  }
+  poll();
+</script>
+</body>
+</html>

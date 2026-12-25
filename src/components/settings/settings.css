@@ -53,7 +53,7 @@
 .sx-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 100;
+  z-index: 130;
   display: grid;
   place-items: center;
   background: rgba(14, 22, 18, 0.28);
@@ -396,13 +396,17 @@
   .sx-nav button.active { background: var(--sx-accent-soft); color: var(--sx-accent); font-weight: 600; }
   .sx-nav button span { display: inline; font-size: 13px; }
   .sx-close { top: 14px; right: 14px; width: 40px; height: 40px; }
+  .sx-head { padding-right: 48px; }
   .sx-scroll { padding: 18px 14px calc(32px + env(safe-area-inset-bottom) + var(--kb-inset, 0px)); scroll-padding-bottom: calc(96px + var(--kb-inset, 0px)); }
   .sx-fields, .mc-fields { grid-template-columns: 1fr; }
+  .mc-fields input, .mc-detected-head input { font-size: 16px; min-height: 40px; }
+  .mc-seg button { min-height: 36px; }
   .mc-grid, .mc-preset-grid { grid-template-columns: 1fr; }
   .mc-panel > header { flex-wrap: wrap; }
   .mc-panel > footer { flex-wrap: wrap; }
   .sx-row { flex-direction: column; align-items: stretch; gap: 10px; }
   .sx-sponsors { grid-template-columns: 1fr; }
+  .ag-hero { flex-wrap: wrap; gap: 10px; padding: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

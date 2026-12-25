@@ -119,7 +119,7 @@ html, body, #root, :root .app-shell {
     gap: 6px;
     flex: 0 1 auto;
     min-width: 0;
-    max-width: calc(100vw - 84px);
+    max-width: calc(100vw - 208px);
     height: 38px;
     padding: 0 12px 0 14px;
     border: 0.5px solid color-mix(in srgb, var(--sx-line-strong) 62%, transparent);
@@ -641,8 +641,8 @@ html, body, #root, :root .app-shell {
     stroke-width: 2.25;
   }
 
-  /* ---------- ChatGPT-style ultra-compact single-pill mobile composer ---------- */
-  :root .app-shell .composer {
+  /* ---------- ChatGPT-style ultra-compact single-pill mobile canvas composer ---------- */
+  :root .app-shell .composer:not(.cm-composer-card) {
     position: absolute;
     left: 50%;
     width: calc(100% - 20px);
@@ -659,23 +659,23 @@ html, body, #root, :root .app-shell {
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    max-height: min(52dvh, calc(var(--vvh, 100dvh) - 86px));
+    max-height: min(56dvh, calc(var(--vvh, 100dvh) - 86px));
   }
-  :root .app-shell .composer::before { display: none; }
-  :root .app-shell .composer.branching {
+  :root .app-shell .composer:not(.cm-composer-card)::before { display: none; }
+  :root .app-shell .composer:not(.cm-composer-card).branching {
     border-color: color-mix(in srgb, var(--sx-line-strong) 72%, transparent);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
   }
-  :root .app-shell .composer:focus-within {
+  :root .app-shell .composer:not(.cm-composer-card):focus-within {
     border-color: color-mix(in srgb, var(--sx-accent) 45%, var(--sx-line-strong));
     box-shadow: 0 12px 34px rgba(0, 0, 0, 0.14), 0 0 0 2.5px color-mix(in srgb, var(--sx-accent) 12%, transparent);
   }
-  :root .app-shell.kb-open .composer {
+  :root .app-shell.kb-open .composer:not(.cm-composer-card) {
     bottom: 8px;
   }
 
   /* Slim 1-line micro-bar (only rendered when branching, non-default mode, or dismissible root composer) */
-  :root .app-shell .composer .mobile-composer-bar {
+  :root .app-shell .composer:not(.cm-composer-card) .mobile-composer-bar {
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
@@ -684,7 +684,11 @@ html, body, #root, :root .app-shell {
     padding: 0 2px 2px 4px;
     border-bottom: 0.5px solid color-mix(in srgb, var(--sx-line) 70%, transparent);
   }
-  :root .app-shell .composer .mobile-composer-context {
+  /* When the expanded tray already shows the full mode switcher on an empty root composer, drop the redundant 1-word header. */
+  :root .app-shell .composer:not(.cm-composer-card).empty-composer.mobile-tools-open .mobile-composer-bar:not(:has(.mobile-composer-dismiss)) {
+    display: none;
+  }
+  :root .app-shell .composer:not(.cm-composer-card) .mobile-composer-context {
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
@@ -694,9 +698,9 @@ html, body, #root, :root .app-shell {
     font-weight: 540;
     color: var(--sx-muted);
   }
-  :root .app-shell .composer .mobile-composer-mode-chip {
+  :root .app-shell .composer:not(.cm-composer-card) .mobile-composer-mode-chip {
     flex: none;
-    height: 20px;
+    height: 22px;
     padding: 0 8px;
     border: 0;
     border-radius: 999px;
@@ -707,10 +711,10 @@ html, body, #root, :root .app-shell {
     font-weight: 600;
     cursor: pointer;
   }
-  :root .app-shell .composer .mobile-composer-dismiss {
+  :root .app-shell .composer:not(.cm-composer-card) .mobile-composer-dismiss {
     flex: none;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
     border-radius: 999px;
@@ -724,7 +728,7 @@ html, body, #root, :root .app-shell {
   }
 
   /* ChatGPT-style circular "+" tools button on the left of the input pill */
-  :root .app-shell .composer .mobile-composer-plus {
+  :root .app-shell .composer:not(.cm-composer-card) .mobile-composer-plus {
     grid-column: 1;
     display: inline-grid;
     place-items: center;
@@ -738,7 +742,7 @@ html, body, #root, :root .app-shell {
     cursor: pointer;
     transition: transform 0.18s var(--ease-out), background-color 0.14s ease, color 0.14s ease;
   }
-  :root .app-shell .composer .mobile-composer-plus svg {
+  :root .app-shell .composer:not(.cm-composer-card) .mobile-composer-plus svg {
     width: 18px;
     height: 18px;
     fill: none;
@@ -746,44 +750,57 @@ html, body, #root, :root .app-shell {
     stroke-width: 2.1;
     stroke-linecap: round;
   }
-  :root .app-shell .composer .mobile-composer-plus.open {
+  :root .app-shell .composer:not(.cm-composer-card) .mobile-composer-plus.open {
     background: var(--sx-accent-soft);
     color: var(--sx-accent);
     transform: rotate(45deg);
   }
 
   /* Collapsed by default: hide bulky mode/model rows; promote Send button straight into col 3! */
-  :root .app-shell .composer:not(.mobile-tools-open) .composer-context-row {
+  :root .app-shell .composer:not(.cm-composer-card):not(.mobile-tools-open) .composer-context-row {
     display: none;
   }
-  :root .app-shell .composer:not(.mobile-tools-open) .composer-bottom {
+  :root .app-shell .composer:not(.cm-composer-card):not(.mobile-tools-open) .composer-bottom {
     display: contents;
   }
-  :root .app-shell .composer:not(.mobile-tools-open) .composer-bottom > :not(.send-button) {
+  :root .app-shell .composer:not(.cm-composer-card):not(.mobile-tools-open) .composer-bottom > :not(.send-button) {
     display: none;
   }
-  :root .app-shell .composer .context-inspector,
-  :root .app-shell .composer .attachment-chips,
-  :root .app-shell .composer .pi-running-strip {
+  :root .app-shell .composer:not(.cm-composer-card) .context-inspector,
+  :root .app-shell .composer:not(.cm-composer-card) .attachment-chips,
+  :root .app-shell .composer:not(.cm-composer-card) .pi-running-strip {
     grid-column: 1 / -1;
   }
 
   /* Expanded tray when user taps "+" */
-  :root .app-shell .composer.mobile-tools-open {
+  :root .app-shell .composer:not(.cm-composer-card).mobile-tools-open {
     border-radius: 22px;
     padding: 10px 10px 8px;
   }
-  :root .app-shell .composer.mobile-tools-open .composer-context-row {
+  :root .app-shell .composer:not(.cm-composer-card).mobile-tools-open .composer-context-row {
     grid-column: 1 / -1;
     display: flex;
     gap: 6px;
-    flex-wrap: nowrap;
+    row-gap: 7px;
+    flex-wrap: wrap;
     align-items: center;
     margin-bottom: 2px;
   }
-  :root .app-shell .composer .composer-context { display: none; }
-  :root .app-shell .composer .composer-close { display: none; }
-  :root .app-shell .composer .segmented {
+  :root .app-shell .composer:not(.cm-composer-card).mobile-tools-open .composer-context-row .pi-session-pills {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  :root .app-shell .composer .pi-pill {
+    min-height: 28px;
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+  :root .app-shell .composer:not(.cm-composer-card) .composer-context { display: none; }
+  :root .app-shell .composer:not(.cm-composer-card) .composer-close { display: none; }
+  :root .app-shell .composer:not(.cm-composer-card) .segmented {
     flex: 1 1 auto;
     min-width: 0;
     border: 0;
@@ -791,7 +808,7 @@ html, body, #root, :root .app-shell {
     padding: 2px;
     background: var(--sx-sunken);
   }
-  :root .app-shell .composer .segmented::before {
+  :root .app-shell .composer:not(.cm-composer-card) .segmented::before {
     top: 2px;
     left: 2px;
     width: calc((100% - 4px) / 3);
@@ -799,32 +816,32 @@ html, body, #root, :root .app-shell {
     border-radius: 999px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
   }
-  :root .app-shell .composer .segmented[data-seg]::before {
+  :root .app-shell .composer:not(.cm-composer-card) .segmented[data-seg]::before {
     width: calc((100% - 4px) / var(--seg-n));
   }
-  :root .app-shell .composer .segmented button {
+  :root .app-shell .composer:not(.cm-composer-card) .segmented button {
     min-width: 0;
-    height: 28px;
+    height: 30px;
     padding: 0 6px;
     border-radius: 999px;
     font-size: 12.5px;
     font-weight: 540;
   }
-  :root .app-shell .composer .segmented button.selected {
+  :root .app-shell .composer:not(.cm-composer-card) .segmented button.selected {
     color: var(--sx-text);
     font-weight: 650;
   }
-  :root .app-shell .composer .context-toggle {
+  :root .app-shell .composer:not(.cm-composer-card) .context-toggle {
     flex: none;
     padding: 0 9px;
     font-size: 11.5px;
-    height: 28px;
+    height: 30px;
     border-radius: 999px;
     border: 0;
     background: var(--sx-sunken);
     white-space: nowrap;
   }
-  :root .app-shell .composer textarea {
+  :root .app-shell .composer:not(.cm-composer-card) textarea {
     grid-column: 2;
     box-sizing: border-box;
     min-height: 34px;
@@ -836,29 +853,29 @@ html, body, #root, :root .app-shell {
     line-height: 22px;
     resize: none;
   }
-  :root .app-shell .composer textarea:placeholder-shown {
+  :root .app-shell .composer:not(.cm-composer-card) textarea:placeholder-shown {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  :root .app-shell .composer:not(.mobile-tools-open) .mobile-composer-plus,
-  :root .app-shell .composer:not(.mobile-tools-open) textarea,
-  :root .app-shell .composer:not(.mobile-tools-open) .send-button {
+  :root .app-shell .composer:not(.cm-composer-card):not(.mobile-tools-open) .mobile-composer-plus,
+  :root .app-shell .composer:not(.cm-composer-card):not(.mobile-tools-open) textarea,
+  :root .app-shell .composer:not(.cm-composer-card):not(.mobile-tools-open) .send-button {
     grid-row: 1;
   }
-  :root .app-shell .composer:not(.mobile-tools-open):has(.mobile-composer-bar) .mobile-composer-bar {
+  :root .app-shell .composer:not(.cm-composer-card):not(.mobile-tools-open):has(.mobile-composer-bar) .mobile-composer-bar {
     grid-row: 1;
   }
-  :root .app-shell .composer:not(.mobile-tools-open):has(.mobile-composer-bar) .mobile-composer-plus,
-  :root .app-shell .composer:not(.mobile-tools-open):has(.mobile-composer-bar) textarea,
-  :root .app-shell .composer:not(.mobile-tools-open):has(.mobile-composer-bar) .send-button {
+  :root .app-shell .composer:not(.cm-composer-card):not(.mobile-tools-open):has(.mobile-composer-bar) .mobile-composer-plus,
+  :root .app-shell .composer:not(.cm-composer-card):not(.mobile-tools-open):has(.mobile-composer-bar) textarea,
+  :root .app-shell .composer:not(.cm-composer-card):not(.mobile-tools-open):has(.mobile-composer-bar) .send-button {
     grid-row: 2;
   }
-  :root .app-shell .composer.mobile-tools-open textarea {
+  :root .app-shell .composer:not(.cm-composer-card).mobile-tools-open textarea {
     grid-column: 2 / -1;
   }
-  :root .app-shell .composer .shortcut { display: none; }
-  :root .app-shell .composer.mobile-tools-open .composer-bottom {
+  :root .app-shell .composer:not(.cm-composer-card) .shortcut { display: none; }
+  :root .app-shell .composer:not(.cm-composer-card).mobile-tools-open .composer-bottom {
     grid-column: 1 / -1;
     display: flex;
     container-type: normal;
@@ -866,7 +883,7 @@ html, body, #root, :root .app-shell {
     flex-wrap: nowrap;
     gap: 6px;
     row-gap: 6px;
-    align-items: center;
+    align-items: flex-end;
     padding-top: 2px;
   }
   :root .app-shell .composer .inline-agent-config,
@@ -875,7 +892,7 @@ html, body, #root, :root .app-shell {
     animation: none;
     transform: none;
   }
-  :root .app-shell .composer .composer-bottom .attach-button {
+  :root .app-shell .composer:not(.cm-composer-card) .composer-bottom .attach-button {
     width: 34px;
     height: 34px;
     padding: 0;
@@ -885,13 +902,33 @@ html, body, #root, :root .app-shell {
     flex: none;
     justify-content: center;
   }
-  :root .app-shell .composer .composer-bottom .agent-chips {
+  :root .app-shell .composer:not(.cm-composer-card) .composer-bottom .agent-chips {
     flex: 1 1 auto;
     min-width: 0;
-    flex-wrap: nowrap;
-    overflow: hidden;
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 6px;
   }
-  :root .app-shell .composer .composer-bottom .model-pill {
+  :root .app-shell .composer .agent-chips .chip-spacer {
+    display: none;
+  }
+  :root .app-shell .composer .agent-chips .agent-chip {
+    height: 34px;
+    flex: 0 1 auto;
+    max-width: 100%;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+  :root .app-shell .composer .agent-chips .agent-chip.add,
+  :root .app-shell .composer .agent-chips .agent-chip.quiet.icon {
+    flex: none;
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  :root .app-shell .composer:not(.cm-composer-card) .composer-bottom .model-pill {
     max-width: 100%;
     height: 34px;
     padding: 0 11px;
@@ -901,7 +938,7 @@ html, body, #root, :root .app-shell {
     font-size: 12.5px;
     font-weight: 540;
   }
-  :root .app-shell .composer .composer-bottom .parallel-toggle {
+  :root .app-shell .composer:not(.cm-composer-card) .composer-bottom .parallel-toggle {
     height: 34px;
     padding: 0 10px;
     border: 0;
@@ -911,7 +948,7 @@ html, body, #root, :root .app-shell {
     font-size: 12.5px;
     font-weight: 540;
   }
-  :root .app-shell .composer .send-button {
+  :root .app-shell .composer:not(.cm-composer-card) .send-button {
     grid-column: 3;
     width: 34px;
     height: 34px;
@@ -923,12 +960,12 @@ html, body, #root, :root .app-shell {
     margin-left: auto;
     font-size: 16px;
   }
-  :root .app-shell .composer .send-button:disabled {
+  :root .app-shell .composer:not(.cm-composer-card) .send-button:disabled {
     opacity: 0.34;
     box-shadow: none;
   }
 
-  /* Keep ModelMenu, Agent popovers, and ParallelModelPicker anchored full-width directly above .composer. */
+  /* Keep ModelMenu, Agent popovers, and ParallelModelPicker anchored full-width directly above .composer (Canvas & Chat Mode). */
   :root .app-shell .composer .chip-pop,
   :root .app-shell .composer .parallel-pop {
     position: absolute;
@@ -943,6 +980,20 @@ html, body, #root, :root .app-shell {
     overscroll-behavior: contain;
     z-index: 120;
     transform-origin: bottom center;
+  }
+  /* Prevent iOS Safari focus zoom on high-specificity popover inputs and keep touch targets comfortable. */
+  :root .app-shell .composer .chip-pop .dir-path-field { height: 40px; }
+  :root .app-shell .composer .chip-pop .dir-path-field input,
+  :root .app-shell .composer .chip-pop .mm-search,
+  :root .app-shell .composer .chip-pop .mm-custom-row input,
+  :root .app-shell .composer .parallel-search { font-size: 16px; }
+  :root .app-shell .composer .chip-pop .dir-path-go { width: 32px; height: 32px; }
+  :root .app-shell .composer .chip-pop .pop-link,
+  :root .app-shell .composer .chip-pop .dir-foot-link { min-height: 38px; display: flex; align-items: center; }
+  /* Hide floating Canvas|Chat pill while full-screen mobile Thread View covers the top bar. */
+  :root .app-shell.thread-open .wf-view-switch.wf-view-switch-floating {
+    opacity: 0;
+    pointer-events: none;
   }
   :root .app-shell .suggest-menu {
     left: 10px;
@@ -1016,23 +1067,29 @@ html, body, #root, :root .app-shell {
   :root .app-shell .ix-icon-btn { width: 38px; height: 38px; }
 
   :root .app-shell .search-panel,
+  :root .app-shell.in-chat-mode .search-panel,
   :root .app-shell .library-panel,
   :root .app-shell .canvas-picker {
     left: 12px;
     right: 12px;
-    width: auto;
-    max-width: none;
+    margin-left: 0;
+    width: auto !important;
+    max-width: none !important;
     top: calc(58px + env(safe-area-inset-top));
     max-height: calc(var(--vvh, 100dvh) - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     border-radius: 20px;
   }
+  :root .app-shell.in-chat-mode .search-panel { z-index: 125; }
+  :root .app-shell .search-input input { font-size: 16px; }
+  :root .app-shell .search-scope-tab { min-height: 32px; font-size: 12.5px; }
   :root .app-shell.kb-open .search-panel,
   :root .app-shell.kb-open .library-panel,
   :root .app-shell.kb-open .canvas-picker {
     max-height: calc(var(--vvh, 100dvh) - 68px);
   }
   :root .app-shell .search-input > small,
-  :root .app-shell .search-panel > footer .search-kbd-hint { display: none; }
+  :root .app-shell .search-panel > footer .search-kbd-hint,
+  :root .app-shell .search-panel .search-kbd-legend { display: none; }
   :root .app-shell .search-close-mobile {
     display: inline-grid;
     place-items: center;
@@ -1108,13 +1165,35 @@ html, body, #root, :root .app-shell {
   }
 
   :root .app-shell .notification-center {
-    position: absolute;
+    position: fixed;
     left: 12px;
     right: 12px;
     top: calc(58px + env(safe-area-inset-top));
     width: auto;
+    max-width: none;
     max-height: calc(var(--vvh, 100dvh) - 74px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     border-radius: 20px;
+    pointer-events: auto;
+    z-index: 124;
+  }
+  :root .app-shell .notification-toast {
+    left: 12px;
+    right: 12px;
+    top: calc(58px + env(safe-area-inset-top));
+    width: auto;
+    max-width: none;
+    pointer-events: auto;
+    z-index: 126;
+  }
+  :root .app-shell .notification-detail-backdrop {
+    padding: calc(16px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));
+  }
+  :root .app-shell .notification-detail-card {
+    width: 100%;
+    max-width: 440px;
+  }
+  :root .app-shell .notification-detail-card footer button {
+    min-height: 40px;
   }
   :root .app-shell .merge-workbench {
     left: 12px;

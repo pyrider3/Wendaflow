@@ -12,9 +12,20 @@ const dataPath = path.join(userRoot, 'data', 'notifications.json');
 let serverProcess = null;
 
 const OFFICIAL_URL = 'https://wendaflow.qnjyxh.xyz';
-const defaults = { port: 8788, publicUrl: OFFICIAL_URL, adminToken: '', startedAt: '' };
+const defaults = { mode: 'remote', port: 8788, publicUrl: OFFICIAL_URL, adminToken: '', startedAt: '' };
+function normalizeBaseUrl(raw) {
+  const value = String(raw || '').trim().replace(/\/+$/, '');
+  return /^https?:\/\//i.test(value) ? value : OFFICIAL_URL;
+}
+function apiBase(config) {
+  return config.mode === 'local' ? `http://127.0.0.1:${config.port}` : normalizeBaseUrl(config.publicUrl);
+}
 async function getSettings() {
-  try { return { ...defaults, ...JSON.parse(await readFile(configPath, 'utf8')) }; }
+  try {
+    const parsed = JSON.parse(await readFile(configPath, 'utf8'));
+    const mode = parsed.mode === 'local' ? 'local' : 'remote';
+    return { ...defaults, ...parsed, mode, publicUrl: normalizeBaseUrl(parsed.publicUrl) };
+  }
   catch { return defaults; }
 }
 async function saveSettings(next) {
@@ -27,14 +38,29 @@ function serverPath() {
 }
 async function status() {
   const config = await getSettings();
+  const base = apiBase(config);
+  if (config.mode === 'remote') {
+    try {
+      if (config.adminToken) {
+        const response = await fetch(`${base}/v1/admin/health`, { headers: { 'x-admin-token': config.adminToken } });
+        if (response.status === 401) return { running: true, onlineDevices: 0, mode: 'remote', base, port: config.port, authError: true };
+        const health = await response.json();
+        return { running: Boolean(health.ok), ...health, mode: 'remote', base, port: config.port };
+      }
+      const response = await fetch(`${base}/v1/health`);
+      const health = await response.json();
+      return { running: Boolean(health.ok), onlineDevices: 0, latestVersion: health.latestVersion || '', mode: 'remote', base, port: config.port, needsToken: true };
+    } catch { return { running: false, onlineDevices: 0, mode: 'remote', base, port: config.port }; }
+  }
   try {
-    const response = await fetch(`http://127.0.0.1:${config.port}/health`);
+    const response = await fetch(`${base}/health`);
     const health = await response.json();
-    return { running: Boolean(health.ok), ...health, port: config.port };
-  } catch { return { running: false, onlineDevices: 0, port: config.port }; }
+    return { running: Boolean(health.ok), ...health, mode: 'local', base, port: config.port };
+  } catch { return { running: false, onlineDevices: 0, mode: 'local', base, port: config.port }; }
 }
 async function startServer() {
   const config = await getSettings();
+  if (config.mode === 'remote') return status();
   if (!config.adminToken) throw new Error('请先填写并保存管理密钥。');
   const current = await status();
   if (current.running) return current;
@@ -62,7 +88,8 @@ app.on('window-all-closed', () => { stopServer(); if (process.platform !== 'darw
 ipcMain.handle('manager:settings', () => getSettings());
 ipcMain.handle('manager:save-settings', async (_event, partial) => {
   const old = await getSettings();
-  const next = { ...old, ...partial, publicUrl: OFFICIAL_URL, port: Math.max(1, Math.min(65535, Number(partial.port || old.port))) };
+  const mode = partial.mode === 'local' ? 'local' : partial.mode === 'remote' ? 'remote' : old.mode;
+  const next = { ...old, ...partial, mode, publicUrl: normalizeBaseUrl(partial.publicUrl ?? old.publicUrl), port: Math.max(1, Math.min(65535, Number(partial.port || old.port))) };
   return saveSettings(next);
 });
 ipcMain.handle('manager:status', () => status());
@@ -70,7 +97,7 @@ ipcMain.handle('manager:start', () => startServer());
 ipcMain.handle('manager:stop', () => stopServer());
 ipcMain.handle('manager:send', async (_event, payload) => {
   const config = await getSettings();
-  const response = await fetch(`http://127.0.0.1:${config.port}/v1/notifications`, {
+  const response = await fetch(`${apiBase(config)}/v1/notifications`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-token': config.adminToken }, body: JSON.stringify(payload),
   });
   const result = await response.json();
@@ -79,13 +106,13 @@ ipcMain.handle('manager:send', async (_event, payload) => {
 });
 ipcMain.handle('manager:release', async () => {
   const config = await getSettings();
-  const response = await fetch(`http://127.0.0.1:${config.port}/v1/client/latest`);
+  const response = await fetch(`${apiBase(config)}/v1/client/latest`);
   if (!response.ok) throw new Error('无法读取版本发布信息');
   return response.json();
 });
 ipcMain.handle('manager:save-release', async (_event, payload) => {
   const config = await getSettings();
-  const response = await fetch(`http://127.0.0.1:${config.port}/v1/client/latest`, {
+  const response = await fetch(`${apiBase(config)}/v1/client/latest`, {
     method: 'PUT', headers: { 'content-type': 'application/json', 'x-admin-token': config.adminToken }, body: JSON.stringify(payload),
   });
   const result = await response.json();
@@ -94,12 +121,12 @@ ipcMain.handle('manager:save-release', async (_event, payload) => {
 });
 ipcMain.handle('manager:devices', async (_event, search = '', offset = 0) => {
   const config = await getSettings();
-  const response = await fetch(`http://127.0.0.1:${config.port}/v1/devices?limit=50&offset=${Number(offset) || 0}&search=${encodeURIComponent(search)}`, { headers: { 'x-admin-token': config.adminToken } });
+  const response = await fetch(`${apiBase(config)}/v1/devices?limit=50&offset=${Number(offset) || 0}&search=${encodeURIComponent(search)}`, { headers: { 'x-admin-token': config.adminToken } });
   const result = await response.json(); if (!response.ok) throw new Error(result.error || '无法读取设备列表'); return result;
 });
 async function adminRequest(pathname, options = {}) {
   const config = await getSettings();
-  const response = await fetch(`http://127.0.0.1:${config.port}${pathname}`, { ...options, headers: { 'content-type': 'application/json', 'x-admin-token': config.adminToken, ...(options.headers || {}) } });
+  const response = await fetch(`${apiBase(config)}${pathname}`, { ...options, headers: { 'content-type': 'application/json', 'x-admin-token': config.adminToken, ...(options.headers || {}) } });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || '服务请求失败');
   return result;

@@ -506,6 +506,9 @@ export function ChatModeView({
   useExitAnimation(shellRef, { duration: 240, to: "scale(1.014) translateY(8px)", inPlace: true });
 
   const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window === "undefined" ? true : window.innerWidth > 900));
+  const closeSidebarOnMobile = () => {
+    if (typeof window !== "undefined" && window.innerWidth <= 820) setSidebarOpen(false);
+  };
   const [forkTarget, setForkTarget] = useState(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -880,6 +883,7 @@ export function ChatModeView({
               onClick={() => {
                 setForkTarget(null);
                 onNewChat();
+                closeSidebarOnMobile();
                 inputRef.current?.focus();
               }}
             >
@@ -890,7 +894,10 @@ export function ChatModeView({
               <button
                 type="button"
                 className="cm-nav-row"
-                onClick={onOpenSearch}
+                onClick={() => {
+                  closeSidebarOnMobile();
+                  onOpenSearch();
+                }}
               >
                 <CmIcon name="search" />
                 <span>{tr("搜索", "Search")}</span>
@@ -972,6 +979,7 @@ export function ChatModeView({
                     onClick={() => {
                       setForkTarget(null);
                       onSelectThread(item.leafId, item.leafId);
+                      closeSidebarOnMobile();
                     }}
                     onContextMenu={(event) => {
                       event.preventDefault();
@@ -996,7 +1004,14 @@ export function ChatModeView({
           </div>
 
           <div className="cm-sidebar-foot">
-            <button type="button" className="cm-nav-row" onClick={onOpenSettings}>
+            <button
+              type="button"
+              className="cm-nav-row"
+              onClick={() => {
+                closeSidebarOnMobile();
+                onOpenSettings?.();
+              }}
+            >
               <CmIcon name="settings" />
               <span>{tr("设置", "Settings")}</span>
             </button>

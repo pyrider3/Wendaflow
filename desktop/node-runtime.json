@@ -1,0 +1,11 @@
+{
+  "version": "24.24.0",
+  "sha256": {
+    "darwin-arm64.tar.xz": "b44dda7ea8b483f634fc68905757ce3f75f20a52467d748a12dfc364eb605960",
+    "darwin-x64.tar.xz": "9f749d88dc6e897408052afabe47634f9543b3f79a1e019324cbc8adba4c4862",
+    "linux-arm64.tar.xz": "1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31",
+    "linux-x64.tar.xz": "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17",
+    "win-arm64.zip": "e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f",
+    "win-x64.zip": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+  }
+}

@@ -10,8 +10,11 @@ import { Readable } from 'node:stream';
 const MAX_BODY = 13 * 1024 * 1024;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
+import { isDesktopOrigin } from '../src/desktop-guard.mjs';
+
 // Pages on this machine (the dev server, the packaged app's file:// page) may use the relay; websites may not.
 export function isLocalOrigin(origin) {
+  if (process.env.WENDAFLOW_DESKTOP === '1') return isDesktopOrigin(origin);
   if (!origin || origin === 'null') return true;
   try { const url = new URL(origin); return LOOPBACK.has(url.hostname) && (url.protocol === 'http:' || url.protocol === 'https:'); } catch { return false; }
 }

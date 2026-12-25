@@ -35,6 +35,7 @@ tar czf "$STAGE/release/public/source.tar.gz" -T "$STAGE/files.txt"
 
 echo "==> backend"
 cp -r server.mjs canvas-storage.mjs package.json LICENSE cloud deployment src "$STAGE/release/"
+mkdir -p "$STAGE/release/scripts" && cp scripts/install.sh "$STAGE/release/scripts/"
 mkdir -p "$STAGE/release/notify"
 cp notification-manager/server/server.mjs "$STAGE/release/notify/server.mjs"
 cp notification-server/package.json notification-server/package-lock.json "$STAGE/release/notify/"
@@ -108,6 +109,8 @@ systemctl reload nginx
 sleep 2
 curl -fsS http://127.0.0.1:4318/health; echo
 curl -fsS http://127.0.0.1:8790/health; echo
+# The one-line installer is served from the website: curl -fsSL https://$DOMAIN/install.sh | bash
+install -m 0644 "$REL/scripts/install.sh" /var/www/wendaflow-site/current/install.sh
 # Keep the five newest releases.
 ls -1dt /opt/wendaflow/releases/* | tail -n +6 | xargs -r rm -rf
 echo "release $STAMP is live"

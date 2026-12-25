@@ -8,7 +8,7 @@
     "wendaflow": "scripts/wendaflow.mjs",
     "wendaflow-mcp": "scripts/wendaflow-mcp.mjs"
   },
-  "homepage": "https://cn.qnjyxh.xyz",
+  "homepage": "https://wendaflow.qnjyxh.xyz",
   "type": "module",
   "engines": {
     "node": ">=22.19.0"

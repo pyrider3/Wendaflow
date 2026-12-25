@@ -61,7 +61,15 @@
 
 ### 本机源码运行（推荐，支持本地模型与 Agent）
 
-Wendaflow 只通过 GitHub 分发，不提供安装包。准备好 Node.js 22.19+ 与 npm：
+**一行命令安装（macOS / Linux）：**
+
+```bash
+curl -fsSL https://wendaflow.qnjyxh.xyz/install.sh | bash
+```
+
+脚本会装到 `~/Wendaflow`（用 `WENDAFLOW_DIR=路径` 可以换目录），装完自动打开。本机没有 Node.js 22.19+ 时，它会下载官方 Node.js 24 LTS，按 nodejs.org 公布的 SHA-256 校验，只给 Wendaflow 用，不需要 sudo。以后输入 `wendaflow-app` 启动，再运行一次这行命令就是更新。脚本源码见 [scripts/install.sh](scripts/install.sh)。
+
+**手动安装（Windows 也用这种方式）：** Wendaflow 只通过 GitHub 分发，不提供安装包。准备好 Node.js 22.19+ 与 npm：
 
 ```bash
 git clone https://github.com/pyrider3/Wendaflow.git

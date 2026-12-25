@@ -1842,7 +1842,8 @@ function App() {
               received.forEach((notice) => {
                 if (!notice) return;
                 const incoming = { id: notice.id || `notice-${Date.now()}`, createdAt: notice.createdAt || new Date().toISOString(), read: false, ...notice };
-                existing.set(incoming.id, { ...incoming, read: existing.get(incoming.id)?.read ?? incoming.read });
+                const prev = existing.get(incoming.id);
+                existing.set(incoming.id, { ...incoming, read: Boolean(prev?.read || incoming.read), acknowledged: Boolean(prev?.acknowledged || incoming.acknowledged) });
               });
               return [...existing.values()]
                 .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
@@ -5935,17 +5936,20 @@ function App() {
   }
 
   const syncNotificationState = (ids, action = 'read') => { if (!notificationSettings.deviceKey) return; fetch(`${OFFICIAL_NOTIFICATION_SERVER}/v1/client/notifications/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: notificationSettings.deviceId, deviceKey: notificationSettings.deviceKey, ids, action }) }).catch(() => {}); };
-  const markNotificationRead = (notice) => { setNotifications((items) => items.map((item) => item.id === notice.id ? { ...item, read: true } : item)); syncNotificationState([notice.id], 'read'); };
+  const markNotificationRead = (notice, action = 'read') => {
+    setNotifications((items) => items.map((item) => item.id === notice.id ? { ...item, read: true, ...(action === 'acknowledge' ? { acknowledged: true } : {}) } : item));
+    syncNotificationState([notice.id], action);
+  };
   const openNotificationDetail = (notice) => {
     setNotificationsOpen(false);
     setNotificationToast(null);
     setNotificationDetail(notice);
-    if (!notice.requiresAcknowledgement) markNotificationRead(notice);
+    if (!notice.requiresAcknowledgement) markNotificationRead(notice, 'read');
     if (notice.canvasId && canvases.some((canvas) => canvas.id === notice.canvasId)) switchCanvas(notice.canvasId);
     if (notice.nodeId) setSelectedId(notice.nodeId);
   };
   const confirmNotification = (notice) => {
-    markNotificationRead(notice);
+    markNotificationRead(notice, notice.requiresAcknowledgement ? 'acknowledge' : 'read');
     setNotificationToast(null);
     setNotificationDetail(null);
   };
@@ -6780,17 +6784,35 @@ function App() {
           {settingsSection === 'debate' && debatePlugin.renderSettings()}
           {settingsSection === 'vault-bridge' && vaultPlugin.renderSettings()}
           {settingsSection === 'notifications' && (
-            <Page title={tr('应用内通知','In-app notifications')} description={tr('仅当 Wendaflow 正在运行时接收通知；关闭软件后不会保留后台连接。','Receive notifications only while Wendaflow is running. No background connection is kept after you close the app.')}>
+            <Page
+              title={tr('应用内通知','In-app notifications')}
+              description={PUBLIC_WEB
+                ? tr('公开网页版不可用，请使用本机版本。','Not available on the public web version. Use the local version.')
+                : tr('仅当 Wendaflow 正在运行时接收通知；关闭软件后不会保留后台连接。','Receive notifications only while Wendaflow is running. No background connection is kept after you close the app.')}
+            >
               <Group>
-                <Row title={tr('接收通知','Receive notifications')} hint={tr('开启后，新消息会以右上角弹窗显示，并保留在通知中心。','When enabled, new messages appear as a pop-up and remain in Notification Center.')}>
-                  <Switch checked={notificationSettings.enabled} onChange={(enabled) => setNotificationSettings((value) => ({ ...value, enabled }))} label={tr('接收通知','Receive notifications')} onLabel={text('enabled')} offLabel={text('disabled')} />
+                <Row
+                  title={tr('接收通知','Receive notifications')}
+                  hint={PUBLIC_WEB
+                    ? tr('公开网页版不可用，请使用本机版本。','Not available on the public web version. Use the local version.')
+                    : tr('开启后，新消息会以右上角弹窗显示，并保留在通知中心。','When enabled, new messages appear as a pop-up and remain in Notification Center.')}
+                >
+                  <Switch
+                    checked={!PUBLIC_WEB && notificationSettings.enabled}
+                    onChange={(enabled) => { if (!PUBLIC_WEB) setNotificationSettings((value) => ({ ...value, enabled })); }}
+                    label={tr('接收通知','Receive notifications')}
+                    onLabel={text('enabled')}
+                    offLabel={text('disabled')}
+                  />
                 </Row>
               </Group>
-              <Group title={tr('通知中心','Notification center')} hint={tr('通知服务会自动同步，无需设置地址。需要确认的通知会在详情窗口中保留，直到你手动确认。','Notifications sync automatically. Address setup is not required, and confirmation-required notices remain until acknowledged.')}>
-                <Fields>
-                  <Field label={tr('本机设备 ID','This device ID')} span><Input readOnly value={notificationSettings.deviceId} /></Field>
-                </Fields>
-              </Group>
+              {!PUBLIC_WEB && (
+                <Group title={tr('通知中心','Notification center')} hint={tr('通知服务会自动同步，无需设置地址。需要确认的通知会在详情窗口中保留，直到你手动确认。','Notifications sync automatically. Address setup is not required, and confirmation-required notices remain until acknowledged.')}>
+                  <Fields>
+                    <Field label={tr('本机设备 ID','This device ID')} span><Input readOnly value={notificationSettings.deviceId} /></Field>
+                  </Fields>
+                </Group>
+              )}
             </Page>
           )}
           {settingsSection === 'plugins' && (
@@ -6889,14 +6911,16 @@ function App() {
             <Page title={tr('关于 Wendaflow','About Wendaflow')} description={tr('让思考不再被单一线性对话束缚。','A spatial workspace for conversations, context, and execution.')}>
               <Group>
                 <div className="sx-hero"><BrandMark size={56} /><div><strong>Wendaflow</strong><span>{tr('让对话自由分岔','Let conversations branch freely')}</span></div><em>v{APP_VERSION}</em></div>
-                <Row title={tr('官方网站','Official website')}><a href="https://cn.qnjyxh.xyz" target="_blank" rel="noreferrer">cn.qnjyxh.xyz</a></Row>
-                <Row title={tr('通知服务','Notification service')}><span className="sx-value">{notificationSettings.enabled ? tr('已开启','Enabled') : tr('已关闭','Disabled')}</span></Row>
+                <Row title={tr('官方网站','Official website')}><a href="https://wendaflow.qnjyxh.xyz" target="_blank" rel="noreferrer">wendaflow.qnjyxh.xyz</a></Row>
+                <Row title={tr('通知服务','Notification service')} hint={PUBLIC_WEB ? tr('公开网页版不可用，请使用本机版本。','Not available on the public web version. Use the local version.') : undefined}><span className="sx-value">{!PUBLIC_WEB && notificationSettings.enabled ? tr('已开启','Enabled') : tr('已关闭','Disabled')}</span></Row>
               </Group>
-              <Group>
-                <Row title={tr('软件更新','Software updates')} hint={updateCheckState === 'checking' ? tr('正在检查更新…','Checking for updates…') : updateCheckState === 'available' ? tr('发现可用更新，已显示在通知中心。','An update is available in Notification Center.') : updateCheckState === 'current' ? tr('当前已是最新版本。','You are up to date.') : updateCheckState === 'failed' ? tr('无法连接更新服务，请稍后重试。','Could not reach the update service. Please try again.') : tr('启动时会自动检查；也可以随时手动检查。','Checked at startup; you can also check manually.')}>
-                  <Button disabled={updateCheckState === 'checking'} onClick={() => { void checkForUpdates(true); }}>{updateCheckState === 'checking' ? tr('正在检查…','Checking…') : tr('检查更新','Check for updates')}</Button>
-                </Row>
-              </Group>
+              {!PUBLIC_WEB && (
+                <Group>
+                  <Row title={tr('软件更新','Software updates')} hint={updateCheckState === 'checking' ? tr('正在检查更新…','Checking for updates…') : updateCheckState === 'available' ? tr('发现可用更新，已显示在通知中心。','An update is available in Notification Center.') : updateCheckState === 'current' ? tr('当前已是最新版本。','You are up to date.') : updateCheckState === 'failed' ? tr('无法连接更新服务，请稍后重试。','Could not reach the update service. Please try again.') : tr('启动时会自动检查；也可以随时手动检查。','Checked at startup; you can also check manually.')}>
+                    <Button disabled={updateCheckState === 'checking'} onClick={() => { void checkForUpdates(true); }}>{updateCheckState === 'checking' ? tr('正在检查…','Checking…') : tr('检查更新','Check for updates')}</Button>
+                  </Row>
+                </Group>
+              )}
               <p className="sx-note">{tr('Wendaflow 仅在你选择的模型连接中处理请求；模型密钥与画布数据由当前设备管理。','Wendaflow sends requests only through the model connections you configure. Model keys and canvas data stay managed by this device.')}</p>
             </Page>
           )}
@@ -6907,7 +6931,7 @@ function App() {
         mode={chatMode ? 'chat' : 'canvas'}
         onSelectCanvas={closeChatMode}
         onSelectChat={openChatMode}
-        hidden={Boolean(canvasMenuOpen && canvasManagementOpen)}
+        hidden={Boolean((canvasMenuOpen && canvasManagementOpen) || settingsOpen || notificationDetail)}
         hasWindowControls={Boolean(window.wonderfulWindow)}
         tr={tr}
       />

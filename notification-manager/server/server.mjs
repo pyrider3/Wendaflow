@@ -15,8 +15,25 @@ const rateBuckets = new Map();
 const defaultRelease = { latestVersion: '0.1.0', downloadUrl: '', releaseNotes: '', publishedAt: '' };
 const emptyStore = () => ({ devices: {}, registry: {}, campaigns: {}, templates: {}, audit: [], release: { ...defaultRelease } });
 async function readStore() { try { const parsed = JSON.parse(await fs.readFile(dataFile, 'utf8')); return { ...emptyStore(), ...parsed, devices: parsed.devices || {}, registry: parsed.registry || {}, campaigns: parsed.campaigns || {}, templates: parsed.templates || {}, audit: parsed.audit || [], release: { ...defaultRelease, ...(parsed.release || {}) } }; } catch { return emptyStore(); } }
-async function writeStore(store) { await fs.mkdir(path.dirname(dataFile), { recursive: true }); await fs.writeFile(dataFile, JSON.stringify(store, null, 2), 'utf8'); }
-function secure(req, res, next) { if (!adminToken || req.get('x-admin-token') !== adminToken) return res.status(401).json({ error: 'Unauthorized' }); next(); }
+let writeChain = Promise.resolve();
+async function writeStore(store) {
+  const payload = JSON.stringify(store, null, 2);
+  writeChain = writeChain.catch(() => {}).then(async () => {
+    await fs.mkdir(path.dirname(dataFile), { recursive: true });
+    const tmpFile = `${dataFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    await fs.writeFile(tmpFile, payload, 'utf8');
+    await fs.rename(tmpFile, dataFile);
+  });
+  return writeChain;
+}
+function secure(req, res, next) {
+  const supplied = String(req.get('x-admin-token') || '');
+  if (!adminToken || !supplied) return res.status(401).json({ error: 'Unauthorized' });
+  const a = Buffer.from(adminToken);
+  const b = Buffer.from(supplied);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Unauthorized' });
+  next();
+}
 function rateLimit(limit, windowMs) { return (req,res,next) => { const key = `${req.ip}:${req.path}`; const now = Date.now(); const bucket = (rateBuckets.get(key) || []).filter((time) => now - time < windowMs); if (bucket.length >= limit) return res.status(429).json({ error: 'Too many requests. Try again later.' }); bucket.push(now); rateBuckets.set(key, bucket); next(); }; }
 function audit(store, action, detail = {}) { store.audit.unshift({ id: crypto.randomUUID(), action, detail, createdAt: new Date().toISOString() }); store.audit = store.audit.slice(0, 5000); }
 function recipientsFor(store, target = {}) {
@@ -44,7 +61,10 @@ async function dispatchCampaign(store, campaign) {
 }
 const app = express();
 app.disable('x-powered-by'); app.use(cors({ origin: true })); app.use(express.json({ limit: '64kb' }));
-app.get('/health', async (_req, res) => { const store = await readStore(); res.json({ ok: true, onlineDevices: clients.size, registeredDevices: Object.keys(store.registry).length, latestVersion: store.release.latestVersion, startedAt, uptimeSeconds: Math.round(process.uptime()), memoryBytes: process.memoryUsage().rss, storage: 'json' }); });
+const buildHealth = (store) => ({ ok: true, onlineDevices: clients.size, registeredDevices: Object.keys(store.registry).length, latestVersion: store.release.latestVersion, startedAt, uptimeSeconds: Math.round(process.uptime()), memoryBytes: process.memoryUsage().rss, storage: 'json' });
+app.get('/health', async (_req, res) => { const store = await readStore(); res.json(buildHealth(store)); });
+app.get('/v1/health', async (_req, res) => { const store = await readStore(); res.json({ ok: true, latestVersion: store.release.latestVersion }); });
+app.get('/v1/admin/health', secure, async (_req, res) => { const store = await readStore(); res.json(buildHealth(store)); });
 app.get('/v1/client/latest', async (_req, res) => { const store = await readStore(); res.json(store.release); });
 app.put('/v1/client/latest', secure, async (req, res) => { const { latestVersion, downloadUrl = '', releaseNotes = '' } = req.body || {}; if (!latestVersion) return res.status(400).json({ error: 'latestVersion is required' }); const store = await readStore(); store.release = { latestVersion: String(latestVersion).slice(0, 64), downloadUrl: String(downloadUrl).slice(0, 1000), releaseNotes: String(releaseNotes).slice(0, 3000), publishedAt: new Date().toISOString() }; audit(store, 'release.published', { latestVersion: store.release.latestVersion }); await writeStore(store); res.json(store.release); });
 app.get('/v1/admin/audit', secure, async (_req, res) => { const store = await readStore(); res.json({ entries: store.audit.slice(0, 300) }); });
@@ -65,6 +85,28 @@ app.post('/v1/admin/campaigns/:id/send', secure, async (req, res) => { const sto
 app.post('/v1/admin/campaigns/:id/revoke', secure, async (req, res) => { const store = await readStore(); const campaign = store.campaigns[req.params.id]; if (!campaign || campaign.status === 'revoked') return res.status(404).json({ error: '通知批次不存在或已作废' }); let changed = 0; for (const [deviceId, items] of Object.entries(store.devices)) for (const notice of items || []) if (notice.campaignId === campaign.id && !notice.revoked) { notice.revoked = true; notice.dismissed = true; changed += 1; for (const socket of clients.get(deviceId) || []) if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'notification-revoked', id: notice.id })); } campaign.status = 'revoked'; campaign.revokedAt = new Date().toISOString(); audit(store, 'campaign.revoked', { campaignId: campaign.id, deliveryCount: changed }); await writeStore(store); res.json({ campaign: campaignView(campaign, store), changed }); });
 // Legacy endpoints are retained for installed manager builds that have not upgraded yet.
 app.get('/v1/admin/notifications', secure, async (_req, res) => { const store = await readStore(); res.json({ notifications: Object.entries(store.devices).flatMap(([deviceId, items]) => (items || []).map((item) => ({ ...item, deviceId }))).sort((a,b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 500) }); });
+app.post('/v1/admin/notifications/:id/revoke', secure, async (req, res) => {
+  const store = await readStore();
+  let changed = 0;
+  const affectedDevices = [];
+  for (const [deviceId, items] of Object.entries(store.devices)) {
+    for (const notice of items || []) {
+      if (notice.id === req.params.id && !notice.revoked) {
+        notice.revoked = true;
+        notice.dismissed = true;
+        changed += 1;
+        affectedDevices.push(deviceId);
+        for (const socket of clients.get(deviceId) || []) {
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'notification-revoked', id: notice.id }));
+        }
+      }
+    }
+  }
+  if (!changed) return res.status(404).json({ error: '通知不存在或已作废' });
+  audit(store, 'notification.revoked', { notificationId: req.params.id, devices: affectedDevices, changed });
+  await writeStore(store);
+  res.json({ ok: true, id: req.params.id, changed });
+});
 app.post('/v1/notifications', secure, async (req, res) => { const body = req.body || {}; const campaign = { title: body.title, locales: { 'zh-CN': { title: body.title, body: body.body || '' } }, kind: body.kind || 'info', target: body, requiresAcknowledgement: !!body.requiresAcknowledgement, status: 'send' }; req.body = campaign; return app.handle(Object.assign(req, { url: '/v1/admin/campaigns', method: 'POST' }), res); });
 app.post('/v1/client/notifications/state', async (req, res) => { const { deviceId, deviceKey, ids = [], action = 'read' } = req.body || {}; const store = await readStore(); if (!deviceId || !deviceKey || store.registry[deviceId]?.deviceKey !== deviceKey) return res.status(401).json({ error: 'Invalid device key' }); const wanted = new Set(Array.isArray(ids) ? ids : []); for (const notice of store.devices[deviceId] || []) if (!wanted.size || wanted.has(notice.id)) { if (action === 'dismiss') notice.dismissed = true; else if (action === 'acknowledge') { notice.read = true; notice.acknowledged = true; } else notice.read = true; } audit(store, `notification.${action}`, { deviceId, count: wanted.size || 'all' }); await writeStore(store); res.json({ ok: true }); });
 app.get('/v1/devices/:deviceId/notifications', secure, async (req, res) => { const store = await readStore(); res.json({ notifications: store.devices[req.params.deviceId] || [] }); });
@@ -72,6 +114,39 @@ app.get('/v1/devices', secure, async (req, res) => { const store = await readSto
 const server = http.createServer(app); const wss = new WebSocketServer({ noServer: true });
 // Scheduled notifications remain in the durable store; a restart therefore never loses a pending send.
 setInterval(async () => { try { const store = await readStore(); let changed = false; for (const campaign of Object.values(store.campaigns)) if (campaign.status === 'scheduled' && new Date(campaign.scheduledAt) <= new Date()) { await dispatchCampaign(store, campaign); changed = true; } if (changed) await writeStore(store); } catch (error) { console.error('Could not dispatch scheduled campaigns:', error.message); } }, 15000).unref();
-wss.on('connection', async (socket, deviceId, version, language) => { const bucket = clients.get(deviceId) || new Set(); bucket.add(socket); clients.set(deviceId, bucket); try { const store = await readStore(); const previous = store.registry[deviceId] || {}; const deviceKey = previous.deviceKey || crypto.randomBytes(24).toString('base64url'); store.registry[deviceId] = { ...previous, version: String(version || 'unknown').slice(0, 64), language: String(language || 'unknown').slice(0, 32), deviceKey, lastSeenAt: new Date().toISOString() }; await writeStore(store); socket.send(JSON.stringify({ type: 'connected', deviceId, deviceKey })); if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'history', notifications: (store.devices[deviceId] || []).filter((notice) => !notice.dismissed && !notice.revoked).slice(0, 120) })); } catch (error) { console.error('Could not load notification history:', error.message); } socket.on('close', () => { bucket.delete(socket); if (!bucket.size) clients.delete(deviceId); }); });
+// WebSocket ping/pong heartbeat keeps connections alive past proxy idle timeouts and prunes dead sockets.
+const heartbeatMs = Math.max(5000, Number(process.env.WS_HEARTBEAT_MS || 30000));
+setInterval(() => {
+  for (const [deviceId, bucket] of clients.entries()) {
+    for (const socket of [...bucket]) {
+      if (socket.isAlive === false) {
+        bucket.delete(socket);
+        try { socket.terminate(); } catch {}
+        continue;
+      }
+      socket.isAlive = false;
+      try { socket.ping(); } catch {}
+    }
+    if (!bucket.size) clients.delete(deviceId);
+  }
+}, heartbeatMs).unref();
+wss.on('connection', async (socket, deviceId, version, language) => {
+  socket.isAlive = true;
+  socket.on('pong', () => { socket.isAlive = true; });
+  const bucket = clients.get(deviceId) || new Set();
+  bucket.add(socket);
+  clients.set(deviceId, bucket);
+  try {
+    const store = await readStore();
+    const now = new Date().toISOString();
+    const previous = store.registry[deviceId] || {};
+    const deviceKey = previous.deviceKey || crypto.randomBytes(24).toString('base64url');
+    store.registry[deviceId] = { ...previous, createdAt: previous.createdAt || now, version: String(version || 'unknown').slice(0, 64), language: String(language || 'unknown').slice(0, 32), deviceKey, lastSeenAt: now };
+    await writeStore(store);
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'connected', deviceId, deviceKey }));
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'history', notifications: (store.devices[deviceId] || []).filter((notice) => !notice.dismissed && !notice.revoked).slice(0, 120) }));
+  } catch (error) { console.error('Could not load notification history:', error.message); }
+  socket.on('close', () => { bucket.delete(socket); if (!bucket.size) clients.delete(deviceId); });
+});
 server.on('upgrade', (request, socket, head) => { const url = new URL(request.url || '/', `http://${request.headers.host}`); const deviceId = url.searchParams.get('deviceId'); const version = url.searchParams.get('version'); const language = url.searchParams.get('language'); if (url.pathname !== '/v1/realtime' || !deviceId || deviceId.length > 160) return socket.destroy(); wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws, deviceId, version, language)); });
 server.listen(port, '127.0.0.1', () => console.log(`Wendaflow notification server listening on http://127.0.0.1:${port}`));

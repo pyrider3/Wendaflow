@@ -5,24 +5,32 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 export function useSlidingThumb(activeKey, { selector = ".active, .selected, [aria-selected='true'], [aria-pressed='true'], [aria-current='page']" } = {}) {
   const containerRef = useRef(null);
   const readyRef = useRef(false);
-  const [thumb, setThumb] = useState({ x: 0, width: 0, ready: false, animate: false });
+  const [thumb, setThumb] = useState({ x: 0, y: 0, width: 0, height: 0, ready: false, animate: false });
 
   const measure = useCallback((allowAnimate) => {
     const host = containerRef.current;
     if (!host) return;
     const active = host.querySelector(selector);
     if (!active) {
-      setThumb((cur) => (cur.ready ? { ...cur, width: 0, ready: false } : cur));
+      setThumb((cur) => (cur.ready ? { ...cur, width: 0, height: 0, ready: false } : cur));
       return;
     }
     const x = active.offsetLeft;
+    const y = active.offsetTop;
     const width = active.offsetWidth;
-    if (!width) return;
+    const height = active.offsetHeight;
+    if (!width || !height) return;
     const wasReady = readyRef.current;
     readyRef.current = true;
     setThumb((cur) => {
-      if (cur.ready && Math.abs(cur.x - x) < 0.5 && Math.abs(cur.width - width) < 0.5) return cur;
-      return { x, width, ready: true, animate: wasReady ? (cur.animate || allowAnimate) : false };
+      if (
+        cur.ready &&
+        Math.abs(cur.x - x) < 0.5 &&
+        Math.abs(cur.y - y) < 0.5 &&
+        Math.abs(cur.width - width) < 0.5 &&
+        Math.abs(cur.height - height) < 0.5
+      ) return cur;
+      return { x, y, width, height, ready: true, animate: wasReady ? (cur.animate || allowAnimate) : false };
     });
   }, [selector]);
 
@@ -49,8 +57,11 @@ export function useSlidingThumb(activeKey, { selector = ".active, .selected, [ar
 
   const style = thumb.ready
     ? {
+        top: 0,
+        bottom: "auto",
         width: `${thumb.width}px`,
-        transform: `translate3d(${thumb.x}px, 0, 0)`,
+        height: `${thumb.height}px`,
+        transform: `translate3d(${thumb.x}px, ${thumb.y}px, 0)`,
         opacity: 1,
         transition: thumb.animate ? undefined : "none",
       }

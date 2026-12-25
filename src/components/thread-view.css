@@ -133,13 +133,14 @@
 
 /* ---------- phone: the thread is a full screen of its own ---------- */
 @media (max-width: 700px) {
-  :root .app-shell .tv { position: absolute; inset: 0; width: auto; max-width: none; border: 0; border-radius: 0; z-index: 80; animation-name: tv-in-phone; }
+  :root .app-shell .tv { position: absolute; inset: 0; width: auto; max-width: none; border: 0; border-radius: 0; z-index: 96; animation-name: tv-in-phone; }
   @keyframes tv-in-phone { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
-  .tv-head { padding: calc(8px + env(safe-area-inset-top)) 10px 8px 6px; min-height: 52px; }
-  .tv-back { display: inline-flex !important; min-height: 40px; padding: 0 12px 0 6px; font-weight: 600; }
+  .tv-head { display: grid; grid-template-columns: 74px minmax(0, 1fr) 74px; align-items: center; gap: 6px; padding: calc(8px + env(safe-area-inset-top)) 10px 8px 6px; min-height: 52px; }
+  .tv-back { display: inline-flex !important; justify-self: start; flex: none; min-height: 40px; padding: 0 10px 0 4px; font-weight: 600; white-space: nowrap; }
   .tv-close { display: none !important; }
-  .tv-heading { align-items: center; text-align: center; }
-  .tv-head::after { content: ""; width: 70px; flex: none; }
+  .tv-heading { min-width: 0; width: 100%; align-items: center; text-align: center; }
+  .tv-heading strong, .tv-heading span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tv-head::after { content: ""; }
   .tv-scroll { padding: 4px 14px 0; scroll-padding-bottom: 112px; -webkit-overflow-scrolling: touch; }
   .tv-ask-bar { margin: 8px 10px calc(10px + env(safe-area-inset-bottom)); height: 48px; }
   .tv.asking .tv-tail { height: 140px; }
@@ -149,6 +150,6 @@
   .tv-chips button { min-height: 34px; padding: 5px 12px; }
   .tv-bubble { max-width: 92%; }
   .tv-md pre, .tv-md table { max-width: 100%; }
-  :root .app-shell.thread-open .composer:not(.root-composer) { position: absolute; left: 50%; width: calc(100% - 16px); bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 81; }
+  :root .app-shell.thread-open .composer:not(.root-composer) { position: absolute; left: 50%; width: calc(100% - 16px); bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 97; }
   :root .app-shell.thread-open.kb-open .composer:not(.root-composer) { bottom: 8px; }
 }

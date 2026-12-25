@@ -1,5 +1,6 @@
 import {cloudApi} from './cloud/http.mjs';
 import {cloudRelay} from './cloud/relay.mjs';
+import { desktopRequestAllowed } from './src/desktop-guard.mjs';
 import {validatePublicEndpoint,publicRequestAllowed} from './deployment/public-policy.mjs';
 import { matchesRule, suggestRule, sameRule } from './src/agents/allow-rules.mjs';
 import { expandMentions, listWorkspaceFiles } from './src/agents/mentions.mjs';
@@ -23,6 +24,8 @@ import os from 'node:os';
 import { mkdtemp, writeFile, readFile, readdir, mkdir, unlink, rm, stat, copyFile, realpath } from 'node:fs/promises';
 
 const PUBLIC_WEB = process.env.WENDAFLOW_PUBLIC === '1';
+// Set by the desktop app (desktop/), which starts this file with its own Node.js.
+const DESKTOP = process.env.WENDAFLOW_DESKTOP === '1';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.WONDERFUL_PORT || 4318);
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -361,7 +364,6 @@ async function runHarnessHeadless(prompt, images = [], files = [], workspace = p
 // Pi ships with Wendaflow as a pinned npm dependency, so action cards work without a separate
 // install and always run the version the approval extension was tested against. A command the
 // user configured still wins; a Pi on PATH is only the fallback when the bundled one is missing.
-const BUNDLED_PI = fileURLToPath(new URL('./node_modules/.bin/pi', import.meta.url));
 // On Windows npm only leaves a pi.cmd shim, which cannot be spawned without a shell; there the bundled Pi
 // runs as its script under this same Node instead (process.execPath + cli.js).
 const BUNDLED_PI_CLI = fileURLToPath(new URL('./node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js', import.meta.url));
@@ -369,6 +371,14 @@ async function bundledCommand(name) {
   if (name !== 'pi') return null;
   if (process.platform === 'win32') { try { return (await stat(BUNDLED_PI_CLI)).isFile() ? process.execPath : null; } catch { return null; } }
   try { return (await stat(BUNDLED_PI)).isFile() ? BUNDLED_PI : null; } catch { return null; }
+}
+// The desktop app may run on a private Node.js that is not on PATH, so pi's `env node` shebang cannot be
+// relied on: a small launcher in the data folder names the exact Node.js instead.
+const BUNDLED_PI = DESKTOP ? path.join(DATA_ROOT, 'bin', 'pi') : fileURLToPath(new URL('./node_modules/.bin/pi', import.meta.url));
+if (DESKTOP && process.platform !== 'win32') {
+  const quote = (value) => `'${value.replace(/'/g, `'\\''`)}'`;
+  await mkdir(path.dirname(BUNDLED_PI), { recursive: true });
+  await writeFile(BUNDLED_PI, `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(BUNDLED_PI_CLI)} "$@"\n`, { mode: 0o755 });
 }
 const runsBundledScript = (command) => process.platform === 'win32' && command === process.execPath;
 
@@ -1610,6 +1620,7 @@ const personalCloud=process.env.WENDAFLOW_CLOUD_DIR?cloudApi({root:process.env.W
 const CLOUD_REMOTE=process.env.WENDAFLOW_CLOUD_REMOTE||'https://wendaflow.qnjyxh.xyz/api';
 const cloudRemote=!PUBLIC_WEB&&!personalCloud&&CLOUD_REMOTE!=='off'?cloudRelay({remote:CLOUD_REMOTE,sessionFile:path.join(DATA_ROOT,'cloud-session.json')}):null;
 const server = http.createServer(async (req, res) => {
+  if (DESKTOP && !desktopRequestAllowed(req, PORT)) { reply(res, 403, { error: 'Origin not allowed' }); return; }
   if(personalCloud && await personalCloud.handle(req,res))return;
   if(cloudRemote && await cloudRemote.handle(req,res))return;
   if(PUBLIC_WEB){
@@ -2169,4 +2180,7 @@ server.listen(PORT, HOST, () => {
   console.log(`Wendaflow local proxy: http://${HOST}:${PORT}`);
   if (agentApi) agentApi.publish(`http://${HOST}:${PORT}`).then(() => console.log(`Wendaflow agent API: http://${HOST}:${PORT}/agent-api/v1 (token in ${agentApi.discovery})`), (error) => console.error('Agent API discovery file not written:', error.message));
 });
-for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { void (agentApi?.cleanup() || Promise.resolve()).finally(() => process.exit(0)); });
+const shutdown = () => { stopPiWorkers(); void (agentApi?.cleanup() || Promise.resolve()).finally(() => process.exit(0)); };
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, shutdown);
+// The desktop window holds our stdin open: when it closes, or crashes, this process ends too.
+if (DESKTOP) { process.stdin.on('end', shutdown).on('error', shutdown).resume(); }
