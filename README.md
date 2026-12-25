@@ -95,7 +95,7 @@ npm run app
 
 打开 **[http://localhost:5173/](http://localhost:5173/)** 即可使用。保持终端命令运行，它会同时启动前端 Vite 与本机后端 `server.mjs`（默认端口 `4318`）。
 
-行动模式用的 Pi 已经随 `npm ci` 一起装好（版本锁定在 `package.json` 里），不用另外安装；它直接使用你在 设置 → 模型连接 里填好的模型。Claude Pro/Max、ChatGPT 等订阅账号可以在 设置 → 执行器 里打开终端登录。
+行动模式用的 Pi 已经随 `npm ci` 一起装好（版本锁定在 `package.json` 里），不用另外安装；它直接使用你在 设置 → 模型连接 里填好的模型。Claude Pro/Max、ChatGPT、GitHub Copilot 等订阅账号，点输入框里的“登录 Pi”，或在 设置 → 行动模式 → 账号与用量 里直接登录，不用打开终端。
 
 - 详细运行说明见 [WEB_START.md](WEB_START.md)。
 - 构建、部署公开版或个人云同步，见 [docs/BUILDING.md](docs/BUILDING.md)、[deployment/PUBLIC_WEB.md](deployment/PUBLIC_WEB.md) 与 [deployment/PERSONAL_CLOUD.md](deployment/PERSONAL_CLOUD.md)。
@@ -241,4 +241,5 @@ Wendaflow 以 [GNU Affero General Public License v3.0](LICENSE) 开源。你可�
 - [画布性能验证（2026-10-25）](PERFORMANCE_2026-10-25.md)
 - [黑色主题可读性检查（2026-10-27）](BLACK_READABILITY_2026-10-27.md)
 - [界面与框选修复（2026-10-29）](UI_FIXES_2026-10-29.md)
+- [0.2.16 更新说明](RELEASE_0.2.16.md)
 - [0.2.15 更新说明](RELEASE_0.2.15.md)

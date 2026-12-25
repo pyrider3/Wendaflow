@@ -1,5 +1,5 @@
 import {cloudApi} from './cloud/http.mjs';
-import {cloudRelay} from './cloud/relay.mjs';
+import {cloudRelay, isLocalOrigin} from './cloud/relay.mjs';
 import { desktopRequestAllowed } from './src/desktop-guard.mjs';
 import {validatePublicEndpoint,publicRequestAllowed} from './deployment/public-policy.mjs';
 import { matchesRule, suggestRule, sameRule } from './src/agents/allow-rules.mjs';
@@ -10,6 +10,7 @@ import { probeModelConnection } from './src/agents/model-probe.mjs';
 import { comfyRoutes } from './src/plugins/comfyui/comfy-proxy.mjs';
 import { createAiControlRoutes } from './src/plugins/ai-control/mcp-setup.mjs';
 import { vaultRoutes } from './src/plugins/vault-bridge/vault-server.mjs';
+import { withToolDirs, antigravityAppInstalled } from './src/agents/tool-path.mjs';
 import { createPluginGate } from './src/plugins/server-gate.mjs';
 import { takeSnapshot, diffSnapshot, fileDiff, rollbackFiles, removeSnapshot, copyWorkspace, applyChanges } from './src/agents/snapshot.mjs';
 import http from 'node:http';
@@ -19,6 +20,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { piProvidersFromProfiles, fallbackPiModel } from './src/agents/pi-models.mjs';
+import { createPiLogin } from './src/agents/pi-login.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import { mkdtemp, writeFile, readFile, readdir, mkdir, unlink, rm, stat, copyFile, realpath } from 'node:fs/promises';
@@ -26,6 +28,7 @@ import { mkdtemp, writeFile, readFile, readdir, mkdir, unlink, rm, stat, copyFil
 const PUBLIC_WEB = process.env.WENDAFLOW_PUBLIC === '1';
 // Set by the desktop app (desktop/), which starts this file with its own Node.js.
 const DESKTOP = process.env.WENDAFLOW_DESKTOP === '1';
+if (DESKTOP && process.platform !== 'win32') process.env.PATH = withToolDirs(process.env.PATH, os.homedir());
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.WONDERFUL_PORT || 4318);
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -468,7 +471,7 @@ async function runPiAgent(prompt, images = [], files = [], workspace = process.c
   const parentSession = piToken(options.parentSession);
   if (!provider && !modelId && !(await piHasOwnSetup())) {
     const fallback = fallbackPiModel(wendaflowPiProviders, wendaflowPiPreferred);
-    if (!fallback) throw new Error('Pi 还没有可用的模型。请先在 设置 → 模型连接 里填好一个模型和密钥，Pi 会直接使用它。');
+    if (!fallback) throw new Error('Pi 还没有可用的模型。点输入框里的“登录 Pi”登录订阅账号，或在 设置 → 模型连接 里填好一个模型和密钥。');
     provider = fallback.provider; modelId = fallback.model;
   }
   // Every run gets a session id of its own, so a card can later be forked from the one it ended with.
@@ -815,6 +818,34 @@ async function piCommands(command, cwd) {
 }
 
 const piAgentDir = () => process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi', 'agent');
+// Sign-ins run through the bundled Pi's SDK and land in the same auth.json that every Pi on this computer reads.
+const PI_SDK = new URL('./node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js', import.meta.url);
+const piLogin = createPiLogin({
+  createRuntime: async () => {
+    const { ModelRuntime } = await import(PI_SDK), dir = piAgentDir();
+    return ModelRuntime.create({ authPath: path.join(dir, 'auth.json'), modelsPath: path.join(dir, 'models.json'), modelsStorePath: path.join(dir, 'models-store.json'), refreshOnCreate: false });
+  },
+  getDeviceId: () => piDeviceId,
+  openUrl: (url) => {
+    // explorer.exe mangles long query strings, so Windows goes through the URL handler instead.
+    if (process.platform !== 'win32') { openWithSystemApplication(url); return; }
+    const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => {}); child.unref();
+  },
+  onChanged: () => { clearPiCaches(); piCatalogCache = { at: 0, models: [] }; },
+});
+let piDeviceId = '';
+const piAuthActions = {
+  providers: async () => ({ providers: await piLogin.providers() }),
+  start: async (body) => {
+    // OpenAI's sign-in names this installation with the same id Pi itself uses.
+    const { SettingsManager } = await import(PI_SDK), settings = SettingsManager.create(os.homedir(), piAgentDir());
+    piDeviceId = settings.getOrCreateDeviceId();
+    await settings.flush?.();
+    return piLogin.start(body);
+  },
+  state: piLogin.state, answer: piLogin.answer, cancel: piLogin.cancel, logout: piLogin.logout,
+};
 async function readJsonFile(file, fallback) { try { return JSON.parse(await readFile(file, 'utf8')); } catch { return fallback; } }
 // Small, careful edits to Pi's own config files: read, change one key, write back with the same layout.
 async function editJsonFile(file, change) {
@@ -856,6 +887,12 @@ async function managePi(body) {
     const args = Array.isArray(body.args) ? body.args.map(String).filter((arg) => arg.length && arg.length < 500).slice(0, 40) : [];
     if (!program || program.length > 300) throw new Error('请填写启动 MCP 服务器的命令');
     return runPiCli(command, ['mcp', 'add', name, '--', program, ...args]);
+  }
+  if (action === 'mcp-login') {
+    const name = String(body.name || '').trim();
+    if (!PI_NAME.test(name)) throw new Error('MCP 服务器名称无效');
+    // Pi opens the server's sign-in page in the browser and waits for it.
+    return runPiCli(command, ['mcp', 'login', name, '--timeout', '240']);
   }
   if (action === 'mcp-remove') {
     const name = String(body.name || '').trim();
@@ -906,7 +943,7 @@ async function piResources() {
   let mcp = [];
   try {
     const config = JSON.parse(await readFile(path.join(root, 'mcp.json'), 'utf8'));
-    mcp = Object.entries(config.mcpServers || {}).map(([name, value]) => ({ name, enabled: value?.enabled !== false, description: typeof value?.description === 'string' ? value.description.slice(0, 160) : '' }));
+    mcp = Object.entries(config.mcpServers || {}).map(([name, value]) => ({ name, enabled: value?.enabled !== false, remote: typeof value?.url === 'string', description: typeof value?.description === 'string' ? value.description.slice(0, 160) : '' }));
   } catch {}
   const packages = (Array.isArray(settings.packages) ? settings.packages : []).map((item) => typeof item === 'string' ? item : item?.source).filter((item) => typeof item === 'string');
   return { skills: skills.sort((a, b) => a.name.localeCompare(b.name)), mcp: mcp.sort((a, b) => a.name.localeCompare(b.name)), packages };
@@ -962,6 +999,7 @@ async function detectAgents(commands = '') {
     safe(async () => probeAgent(await resolveAntigravityCommand(cfg.antigravity || ''))),
     safe(async () => probeAgent(await resolveCursorCommand(cfg.cursor || ''))),
   ]);
+  if (!antigravity.installed && antigravityAppInstalled(os.homedir())) antigravity.appOnly = true;
   return { codex, claude, pi, deepseek, antigravity, cursor };
 }
 
@@ -1728,8 +1766,8 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'POST' && req.url === '/agents/pi/login-terminal') {
-    // Subscription logins (Claude Pro/Max, ChatGPT, Copilot…) only exist in Pi's interactive /login, so open
-    // a terminal on this computer running Pi and let the user log in there.
+    // Google AI Ultra may only be signed in to from Pi's own interface (see src/agents/pi-login.mjs), so open
+    // a terminal on this computer running Pi for it.
     try {
       const { command = '' } = await readJson(req);
       const pi = await resolveAgentCommand(command, 'pi');
@@ -1738,6 +1776,16 @@ const server = http.createServer(async (req, res) => {
       if (!launched) throw new Error('没找到可以打开的终端程序。请自己打开终端，运行 pi 后输入 /login。');
       reply(res, 200, { ok: true, terminal: launched });
     } catch (error) { reply(res, 400, { error: error.message }); }
+    return;
+  }
+  if (req.method === 'POST' && req.url?.startsWith('/agents/pi/auth/')) {
+    // Accounts are for Wendaflow's own page only, not for any website open in the same browser.
+    const origin = req.headers.origin;
+    const sameHost = () => { try { return new URL(origin).host === req.headers.host; } catch { return false; } };
+    if (origin && !sameHost() && (origin === 'null' || !isLocalOrigin(origin))) { reply(res, 403, { error: 'Origin not allowed' }); return; }
+    const action = req.url.slice('/agents/pi/auth/'.length);
+    if (!Object.hasOwn(piAuthActions, action)) { reply(res, 404, { error: 'Not found' }); return; }
+    try { reply(res, 200, await piAuthActions[action](await readJson(req))); } catch (error) { reply(res, error.status || 400, { error: error.message }); }
     return;
   }
   if (req.method === 'POST' && req.url === '/agents/pi/usage') {

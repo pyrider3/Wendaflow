@@ -58,6 +58,7 @@ export function PiResourcesPanel({ resources, command, onChanged, tr }) {
           <div className="pi-res-row" key={item.name} title={item.description}>
             <span><b>{item.name}</b>{item.description && <em>{item.description}</em>}</span>
             <Switch checked={item.enabled !== false} disabled={!!busy} onChange={(value) => run(`mcp:${item.name}`, { action: "mcp-toggle", name: item.name, enabled: value })} label={item.name} />
+            {item.remote && <Button disabled={!!busy} onClick={() => run(`mcp-login:${item.name}`, { action: "mcp-login", name: item.name })}>{busy === `mcp-login:${item.name}` ? tr("等待你完成登录…", "Waiting for you to sign in…") : tr("登录", "Sign in")}</Button>}
             <Button disabled={!!busy} onClick={() => run(`mcp-remove:${item.name}`, { action: "mcp-remove", name: item.name })}>{tr("移除", "Remove")}</Button>
           </div>
         )) : <p className="sx-hint">{tr("还没有 MCP 服务器。", "No MCP servers yet.")}</p>}

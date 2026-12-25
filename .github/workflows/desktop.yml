@@ -48,6 +48,12 @@ jobs:
           name: Wendaflow-${{ matrix.name }}
           path: release/desktop/*
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-${{ matrix.name }}
+          path: release/shots/*
+          if-no-files-found: ignore
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -56,6 +62,6 @@ jobs:
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: files, merge-multiple: true }
+        with: { path: files, pattern: "Wendaflow-*", merge-multiple: true }
       - run: cd files && sha256sum * > SHA256SUMS.txt && { gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Wendaflow $GITHUB_REF_NAME" *; }
         env: { GH_TOKEN: '${{ github.token }}' }

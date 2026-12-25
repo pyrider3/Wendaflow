@@ -84,10 +84,12 @@ import './themes/dark-popovers.css';
 import './components/polish.css';
 import './cards/group-frame.css';
 import './components/mobile.css';
+import './components/desktop-window.css';
 
 const AppearancePanel = lazy(() => import('./components/AppearancePanel.jsx').then((m) => ({ default: m.AppearancePanel })));
 const AgentsPanel = lazy(() => import('./components/AgentsPanel.jsx').then((m) => ({ default: m.AgentsPanel })));
 const CompareView = lazy(() => import('./cards/CompareView.jsx').then((m) => ({ default: m.CompareView })));
+const PiLogin = lazy(() => import('./components/PiLogin.jsx').then((m) => ({ default: m.PiLogin })));
 const PiSessionImport = lazy(() => import('./components/PiSessionImport.jsx').then((m) => ({ default: m.PiSessionImport })));
 const ShortcutHelp = lazy(() => import('./quick-thought/ShortcutHelp.jsx').then((m) => ({ default: m.ShortcutHelp })));
 const EMPTY_LIST = [];
@@ -106,7 +108,7 @@ import {
 import { chatOptionSupport, contextAttachments, contextMessages, contextPlan, listOllamaModels, streamCloud, streamOllama } from './modelGateway';
 
 const OFFICIAL_NOTIFICATION_SERVER = 'https://wendaflow.qnjyxh.xyz';
-const APP_VERSION = '0.2.15';
+const APP_VERSION = '0.2.16';
 
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta';
 const CLOUD_FORMAT_PRESETS = {
@@ -387,6 +389,9 @@ function App() {
   const [folderSettings, setFolderSettings] = useState(() => { try { return JSON.parse(localStorage.getItem('wendaflow-folder-settings') || '{}') || {}; } catch { return {}; } });
   const [projectInstructions, setProjectInstructions] = useState([]);
   const [piImportOpen, setPiImportOpen] = useState(false);
+  const [piLoginOpen, setPiLoginOpen] = useState(false);
+  // Pi answered, but has no account, key or model connection to work with yet.
+  const piSignedOut = !PUBLIC_WEB && Array.isArray(piInfo?.models) && piInfo.models.length === 0;
   const [planFirst, setPlanFirst] = useState(false);
   // Per-run Pi choices from the composer's "More" panel. Resources stick between runs; compacting is one-shot.
   const [piResources_run, setPiResourcesRun] = useState(() => { try { return { skills: true, extensions: true, mcp: true, contextFiles: true, ...JSON.parse(localStorage.getItem('wendaflow-pi-run-resources') || '{}') }; } catch { return { skills: true, extensions: true, mcp: true, contextFiles: true }; } });
@@ -2037,7 +2042,7 @@ function App() {
   const tabContextRef = useRef(null);
   useLayoutEffect(() => {
     tabContextRef.current = {
-      hasBlockingOverlay: Boolean(settingsOpen || canvasMenuOpen || shortcutHelp || contextMenu || piImportOpen || piHistoryNode || compareGroupOpen || canvasManagementOpen || exportMenuOpen || toolsOpen || notificationsOpen || actionOptionsOpen || chatOptionsOpen || parallelMenuOpen || searchOpen || libraryOpen || confirmDialog || editingGroupId),
+      hasBlockingOverlay: Boolean(settingsOpen || canvasMenuOpen || shortcutHelp || contextMenu || piImportOpen || piLoginOpen || piHistoryNode || compareGroupOpen || canvasManagementOpen || exportMenuOpen || toolsOpen || notificationsOpen || actionOptionsOpen || chatOptionsOpen || parallelMenuOpen || searchOpen || libraryOpen || confirmDialog || editingGroupId),
       quickThought,
       selectedIsThought: selected?.type === 'thought',
       toggle: () => toggleQuickThought(),
@@ -5549,6 +5554,7 @@ function App() {
     const formatRunnerItem = (id, isEnabled) => {
       const found = agentDetection?.[id];
       if (found?.installed) {
+        if (id === 'pi' && piSignedOut) return { value: id, label: AGENT_LABELS[id], badge: tr('未登录', 'Not signed in'), tone: 'warn', version: found.version || '' };
         return {
           value: id,
           label: AGENT_LABELS[id],
@@ -5558,7 +5564,7 @@ function App() {
         };
       }
       if (agentDetection) {
-        return { value: id, label: AGENT_LABELS[id], badge: tr('未安装', 'Not installed'), tone: 'warn', version: '' };
+        return { value: id, label: AGENT_LABELS[id], badge: agentDetection[id]?.appOnly ? tr('缺命令行版', 'CLI missing') : tr('未安装', 'Not installed'), tone: 'warn', version: '' };
       }
       return { value: id, label: AGENT_LABELS[id], badge: '', tone: '', version: '' };
     };
@@ -5578,7 +5584,7 @@ function App() {
       {unifiedBar ? <div className="agent-chips">
         <button className={`agent-chip add ${panel === 'add' ? 'active' : ''}`} title={tr('添加上下文','Add context')} aria-label={tr('添加上下文','Add context')} onClick={(event) => toggleOptions('add', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></button>
         <button className={`agent-chip quiet runner-switch ${panel === 'runner' ? 'active' : ''}`} title={tr('执行器','Agent')} onClick={(event) => toggleOptions('runner', event)}><RunnerMark id={runnerNow} size="xs" /><span>{runnerLabel}</span><i>⌄</i></button>
-        <button className={`agent-chip model-pill ${panel === 'model' ? 'active' : ''}`} title={tr('模型与思考强度','Model and thinking level')} onClick={(event) => toggleOptions('model', event)}><span className="model-name">{barModelName}</span>{barModelEffort && <b className="model-effort">{barModelEffort}</b>}<i>⌄</i></button>
+        {runnerNow === 'pi' && piSignedOut ? <button className="agent-chip pi-signin" onClick={() => { setActionOptionsOpen(false); setPiLoginOpen(true); }}>{tr('登录 Pi','Sign in to Pi')}</button> : <button className={`agent-chip model-pill ${panel === 'model' ? 'active' : ''}`} title={tr('模型与思考强度','Model and thinking level')} onClick={(event) => toggleOptions('model', event)}><span className="model-name">{barModelName}</span>{barModelEffort && <b className="model-effort">{barModelEffort}</b>}<i>⌄</i></button>}
         <span className="chip-spacer" />
         {Number.isFinite(contextPercent) && <span className={`context-ring ${contextPercent >= 80 ? 'warn' : ''}`} title={tr('这个会话已用的上下文窗口；快满时可在“更多”里先压缩','Context window used by this session; compact it from More when it gets full')} style={{ '--p': `${Math.min(100, Math.max(0, contextPercent))}%` }}><i aria-hidden="true" />{Math.round(contextPercent)}%</span>}
         <button className={`agent-chip quiet perm ${chipPermission.danger ? 'danger' : ''} ${panel === 'perm' ? 'active' : ''}`} title={tr('权限','Permissions')} onClick={(event) => toggleOptions('perm', event)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 3.6v3.7c0 3-2 5.3-5 6.9-3-1.6-5-3.9-5-6.9V3.6z" /></svg><span>{chipPermission.label}</span><i>⌄</i></button>
@@ -5604,6 +5610,7 @@ function App() {
             tr={tr}
             footer={(
               <div className="mm-runner-footer">
+                {enabledAgents.includes('pi') && !PUBLIC_WEB && <button className="pop-link" onClick={() => { setActionOptionsOpen(false); setPiLoginOpen(true); }}>{tr('登录 Pi 账号…','Sign in to a Pi account…')}</button>}
                 {enabledAgents.includes('pi') && <button className="pop-link" onClick={() => { setActionOptionsOpen(false); setPiImportOpen(true); }}>{tr('导入 Pi 会话…','Import a Pi session…')}</button>}
                 <button className="pop-link" onClick={() => { setActionOptionsOpen(false); openAgentSettings(); }}>{tr('配置执行器…','Set up an agent…')}</button>
               </div>
@@ -6604,6 +6611,7 @@ function App() {
         },
       }} />
       {piHistoryNode && <PiHistory node={piHistoryNode} workspace={piCardWorkspace(piHistoryNode)} command={agentSettings.pi?.command || ''} tr={tr} onFork={(entryId, text) => forkPiAt(piHistoryNode, entryId, text)} onClose={() => setPiHistoryNode(null)} />}
+      {piLoginOpen && <Suspense fallback={null}><PiLogin tr={tr} onSignedIn={loadPiInfo} onClose={() => setPiLoginOpen(false)} /></Suspense>}
       {piImportOpen && <Suspense fallback={null}><PiSessionImport tr={tr} workspace={effectiveFolder} onImport={importPiSession} onClose={() => setPiImportOpen(false)} /></Suspense>}
       {compareGroupOpen && <Suspense fallback={null}><CompareView cards={nodes.filter((node) => node.compareGroup === compareGroupOpen).sort((x, y) => String(x.variant).localeCompare(String(y.variant)))} tr={tr} runnerLabels={AGENT_LABELS} applyAgentChanges={applyAgentChanges} onClose={() => setCompareGroupOpen(null)} notify={notify} /></Suspense>}
       {editingRelation && (

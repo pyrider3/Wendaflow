@@ -1,0 +1,27 @@
+/* The desktop app has no system title bar: the window's own buttons sit in the app's top bar.
+   desktop/src-tauri/src/page.js sets data-window on <html>: "mac" (the system's red, yellow and green
+   buttons, top left) or "frameless" (Windows and Linux, buttons drawn by page.js, top right). */
+:root[data-window="mac"] { --win-left: 78px; }
+:root[data-window="mac"][data-window-state="fullscreen"] { --win-left: 0px; }
+:root[data-window="frameless"] { --win-right: 122px; }
+
+:root[data-window] .app-shell .topbar { left: calc(14px + var(--win-left, 0px)); right: calc(14px + var(--win-right, 0px)); }
+:root[data-window] .wf-view-switch.wf-view-switch-floating { right: calc(14px + var(--win-right, 0px)); }
+:root[data-window] .cm-topbar { padding-right: calc(14px + var(--win-right, 0px)); }
+:root[data-window] .cm-sidebar-top { padding-left: calc(14px + var(--win-left, 0px)); }
+:root[data-window] .cm-shell.sidebar-collapsed .cm-topbar { padding-left: calc(16px + var(--win-left, 0px)); }
+
+/* The window buttons take room from the canvas tabs, so on smaller windows the name gives way. */
+@media (max-width: 1280px) { :root[data-window] .app-shell .topbar .project-block { display: none; } }
+@media (max-width: 960px) {
+  :root[data-window] .app-shell .topbar-tools > .history-button,
+  :root[data-window] .app-shell .topbar-tools > [aria-pressed],
+  :root[data-window] .app-shell .topbar > .quick-thought-toggle > span:not(.quick-switch-track) { display: none; }
+}
+
+/* Dialogs stay below the window buttons once they are wide or tall enough to reach them. */
+@media (max-width: 1360px), (max-height: 840px) {
+  :root[data-window] :is(.sx-backdrop, .compare-backdrop, .personal-cloud-overlay) { box-sizing: border-box; padding-top: 58px; padding-bottom: 14px; }
+  :root[data-window] .compare-sheet,
+  :root[data-window] .personal-cloud-overlay > * { max-height: calc(100vh - 72px); }
+}

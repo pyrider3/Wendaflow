@@ -1161,3 +1161,6 @@ img.mm-mark { flex: none; object-fit: contain; }
 /* A menu or popover is open: the border glow steps back so it does not compete with it. */
 :root .app-shell .composer:has(.chip-pop, .parallel-pop, .agent-config-popover, [role="dialog"])::after { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { :root .app-shell .composer::after { transition: none; } }
+
+/* Pi has no account yet: signing in is the next step, so it stands out from the other chips. */
+:root .app-shell .composer .agent-chip.pi-signin { background: var(--sx-accent, #1b7556); border-color: transparent; color: var(--sx-accent-ink, #fff); font-weight: 600; }

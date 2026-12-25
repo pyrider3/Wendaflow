@@ -1,7 +1,7 @@
 {
   "name": "wendaflow",
   "private": true,
-  "version": "0.2.15",
+  "version": "0.2.16",
   "license": "AGPL-3.0-only",
   "description": "AI conversations on a branching canvas",
   "bin": {
@@ -31,7 +31,7 @@
     "test:cloud": "node --test cloud/*.test.mjs src/cloud/*.test.mjs"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.4.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
     "@vitejs/plugin-react": "latest",
     "highlight.js": "^11.12.0",
     "katex": "^0.19.1",

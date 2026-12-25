@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
 if [ "${RUNNER_OS:-}" = Windows ]; then work="$(cygpath -m "$work")"; fi
 export WENDAFLOW_SMOKE="$work/report.json" WENDAFLOW_USER_DATA_DIR="$work/data" WENDAFLOW_AGENT_FILE="$work/agent.json" WENDAFLOW_PRIVATE_NODE=1
+# Stay open after the report, so that the window itself can be photographed (its title bar is ours).
+export WENDAFLOW_SMOKE_STAY=1
 case "${RUNNER_OS:-Linux}" in
   Linux)
     sudo apt-get install -y ./release/desktop/*.deb
@@ -24,7 +26,13 @@ case "${RUNNER_OS:-Linux}" in
 esac
 "${run[@]}" & pid=$!
 for _ in $(seq 180); do [ -s "$WENDAFLOW_SMOKE" ] && break; sleep 1; done
+mkdir -p release/shots
+case "${RUNNER_OS:-Linux}" in
+  macOS) screencapture -x release/shots/mac.png || true ;;
+  Windows) powershell -NoProfile -Command 'Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save("release/shots/windows.png")' || true ;;
+esac
 kill "$pid" 2>/dev/null || true
+if [ "${RUNNER_OS:-}" = Windows ]; then taskkill //IM wendaflow.exe //F || true; fi
 cat "$work/data/backend.log" || true
 cat "$WENDAFLOW_SMOKE"
 node -e '

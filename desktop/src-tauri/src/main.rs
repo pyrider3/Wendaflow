@@ -5,7 +5,7 @@ mod backend;
 
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
 use std::time::Duration;
-use tauri::{ipc, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{ipc, AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_opener::OpenerExt;
 
@@ -82,6 +82,24 @@ fn close_answer(app: AppHandle, shared: Shell, unsaved: bool) {
 }
 
 #[tauri::command]
+fn window_action(window: WebviewWindow, action: String) -> tauri::Result<()> {
+    match action.as_str() {
+        "drag" => window.start_dragging(),
+        "minimize" => window.minimize(),
+        "zoom" if window.is_maximized()? => window.unmaximize(),
+        "zoom" => window.maximize(),
+        // Goes through CloseRequested, which asks about unsaved canvases.
+        "close" => window.close(),
+        _ => Ok(()),
+    }
+}
+
+#[tauri::command]
+fn window_state(window: WebviewWindow) -> tauri::Result<&'static str> {
+    Ok(if window.is_fullscreen()? { "fullscreen" } else if window.is_maximized()? { "maximized" } else { "normal" })
+}
+
+#[tauri::command]
 fn smoke_report(app: AppHandle, report: String) {
     if let Some(file) = std::env::var_os("WENDAFLOW_SMOKE") {
         let _ = std::fs::write(file, report);
@@ -102,7 +120,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Arc::new(Shared::default()))
-        .invoke_handler(tauri::generate_handler![boot_state, start, open_external, save_file, close_answer, smoke_report])
+        .invoke_handler(tauri::generate_handler![boot_state, start, open_external, save_file, close_answer, window_action, window_state, smoke_report])
         .setup(|app| {
             let port = backend::free_port()?;
             app.manage(Port(port));
@@ -114,12 +132,20 @@ fn main() {
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("boot.html".into()))
                 .title("Wendaflow")
                 .inner_size(1440.0, 920.0)
-                .min_inner_size(720.0, 520.0)
+                .min_inner_size(760.0, 560.0)
                 .center()
                 // Files dropped on the canvas are handled by the page itself.
                 .disable_drag_drop_handler()
-                .initialization_script(script)
-                .build()?;
+                .initialization_script(script);
+            // No system title bar (see page.js). macOS keeps its own three buttons, centred on the app's top bar.
+            #[cfg(target_os = "macos")]
+            let window = window
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(20.0, 31.0));
+            #[cfg(not(target_os = "macos"))]
+            let window = window.decorations(false).shadow(true);
+            let window = window.build()?;
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
                 let WindowEvent::CloseRequested { api, .. } = event else { return };

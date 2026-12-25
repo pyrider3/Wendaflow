@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
-export const SERVER_INFO = { name: 'wendaflow', version: '0.2.15' };
+export const SERVER_INFO = { name: 'wendaflow', version: '0.2.16' };
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 export const INSTRUCTIONS = `Wendaflow is a branching AI thinking canvas. Cards ("nodes") form a tree through parentId; a card may also have extraParentIds, extra parent lines whose branches merge into its context.

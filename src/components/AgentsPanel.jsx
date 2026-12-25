@@ -324,7 +324,7 @@ export function AgentsPanel({
             ? tr("内置", "Built in")
             : found?.installed
               ? (on ? tr("已启用", "Enabled") : tr("已检测", "Detected"))
-              : detection ? tr("未安装", "Not installed") : tr("检测中", "Checking");
+              : found?.appOnly ? tr("缺命令行版", "CLI missing") : detection ? tr("未安装", "Not installed") : tr("检测中", "Checking");
           return (
             <button
               key={id}
@@ -356,7 +356,7 @@ export function AgentsPanel({
           <small>
             {isPi
               ? (activeDetection?.installed ? `${activeDetection.version || ""} · ${settings.pi?.command ? tr("你指定的 Pi", "Your own Pi") : tr("内置", "Built in")}` : detection ? tr("没有找到 Pi", "Pi not found") : tr("正在检测…", "Detecting…"))
-              : (activeDetection?.installed ? `${activeDetection.version || tr("已安装", "Installed")}${activeDetection.path ? ` · ${activeDetection.path}` : ""}` : detection ? tr("没有检测到", "Not found") : tr("正在检测…", "Detecting…"))}
+              : (activeDetection?.installed ? `${activeDetection.version || tr("已安装", "Installed")}${activeDetection.path ? ` · ${activeDetection.path}` : ""}` : activeDetection?.appOnly ? tr("已找到 Antigravity 应用，还需要单独安装命令行版 agy。在终端运行：{0}", "The Antigravity app is installed, but its command line (agy) is a separate install. Run in Terminal: {0}").replace("{0}", "curl -fsSL https://antigravity.google/cli/install.sh | bash") : detection ? tr("没有检测到", "Not found") : tr("正在检测…", "Detecting…"))}
           </small>
         </div>
         {isPi ? (
