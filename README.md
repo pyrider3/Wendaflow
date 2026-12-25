@@ -59,7 +59,22 @@
 
 新建画布在写下第一张卡片后就会自动保存；一张卡片都没有的空白画布关闭或刷新后不保留。已保存、导入、复制的画布关闭后仍保留。可随时导出 WDF 备份。
 
-### 本机源码运行（推荐，支持本地模型与 Agent）
+### 桌面安装包（推荐，支持本地模型与 Agent）
+
+在 [Releases](https://github.com/pyrider3/Wendaflow/releases/latest) 下载，体积 7–12 MB：
+
+| 系统 | 选择 |
+| --- | --- |
+| Windows（64 位） | `windows-x64-setup.exe` |
+| Mac（Intel 与 M 系列通用，macOS 13.5+） | `mac-universal.dmg` |
+| Linux（x64） | `.deb`、`.rpm`，或解压即用的 `.tar.xz` |
+
+- 安装包没有付费的开发者签名。Mac 第一次打开要在“系统设置 → 隐私与安全性”里允许；Windows 提示“未知发布者”时，点“更多信息 → 仍要运行”。
+- 本机没有 Node.js 22.19+ 时，第一次打开会自动下载一份官方 Node.js（约 30 MB，只下一次），只给 Wendaflow 用。
+- 桌面版的画布单独存放。要和网页版互通，可以登录同一个云账号同步，或导出、导入 WDF。
+
+### 本机源码运行
+
 
 **一行命令安装（macOS / Linux）：**
 
@@ -69,7 +84,7 @@ curl -fsSL https://wendaflow.qnjyxh.xyz/install.sh | bash
 
 脚本会装到 `~/Wendaflow`（用 `WENDAFLOW_DIR=路径` 可以换目录），装完自动打开。本机没有 Node.js 22.19+ 时，它会下载官方 Node.js 24 LTS，按 nodejs.org 公布的 SHA-256 校验，只给 Wendaflow 用，不需要 sudo。以后输入 `wendaflow-app` 启动，再运行一次这行命令就是更新。脚本源码见 [scripts/install.sh](scripts/install.sh)。
 
-**手动安装（Windows 也用这种方式）：** Wendaflow 只通过 GitHub 分发，不提供安装包。准备好 Node.js 22.19+ 与 npm：
+**手动安装：** 准备好 Node.js 22.19+ 与 npm：
 
 ```bash
 git clone https://github.com/pyrider3/Wendaflow.git

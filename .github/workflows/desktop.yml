@@ -1,11 +1,11 @@
 # Builds the desktop installers on each system, opens the app there once, and attaches the files.
-# Run by hand from the Actions tab, or push a tag such as v0.2.16 to also draft a release.
+# Run by hand from the Actions tab, or push a tag such as v0.2.16 to also draft a release
+# (an existing release with that tag is left alone).
 name: Desktop installers
 on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: ['desktop-installers']
 
 permissions:
   contents: read
@@ -57,5 +57,5 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: files, merge-multiple: true }
-      - run: cd files && sha256sum * > SHA256SUMS.txt && gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Wendaflow $GITHUB_REF_NAME" *
+      - run: cd files && sha256sum * > SHA256SUMS.txt && { gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Wendaflow $GITHUB_REF_NAME" *; }
         env: { GH_TOKEN: '${{ github.token }}' }
