@@ -43,6 +43,10 @@ process.exit(Object.values(checks).every(Boolean) ? 0 : 1);
 '
 # On Linux the app prefers an installed Chrome; check that window too, with the data the first run left behind.
 if [ "${RUNNER_OS:-Linux}" = Linux ] && command -v google-chrome-stable >/dev/null; then
+  # Ending xvfb-run leaves the first app running, and a second start would only be passed on to it.
+  pkill -x wendaflow || true
+  for _ in $(seq 20); do pgrep -x wendaflow >/dev/null || break; sleep 0.5; done
+  ! pgrep -x wendaflow
   env -u WENDAFLOW_SMOKE -u WENDAFLOW_SMOKE_STAY xvfb-run -a wendaflow & pid=$!
   opened=no
   for _ in $(seq 60); do
@@ -50,6 +54,9 @@ if [ "${RUNNER_OS:-Linux}" = Linux ] && command -v google-chrome-stable >/dev/nu
     if [ -n "$port" ] && curl -s "http://127.0.0.1:$port/desktop/status" | grep -q true; then opened=yes; break; fi
     sleep 1
   done
+  google-chrome-stable --version; pgrep -af "wendaflow/browser/profile" | head -2 | cut -c1-300 || true
+  ls -la "$HOME/.local/share/xyz.qnjyxh.wendaflow/browser" || true
+  pkill -x wendaflow || true
   kill "$pid" 2>/dev/null || true
   cat "$work/data/backend.log" || true
   echo "Chrome window opened: $opened"; [ "$opened" = yes ]
