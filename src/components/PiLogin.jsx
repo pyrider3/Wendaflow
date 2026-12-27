@@ -15,7 +15,7 @@ export const piAuth = async (action, body = {}, signal) => {
 // Subscriptions people most likely already pay for come first.
 const ORDER = ["openai-codex", "anthropic", "github-copilot", "kimi-coding", "xai", "openai", "meta", "openrouter", "radius"];
 // Pi's browser page has to come back to this computer, so it only opens by itself when the page runs here.
-const onThisComputer = () => ["localhost", "127.0.0.1", "[::1]", "tauri.localhost"].includes(window.location.hostname);
+const onThisComputer = () => ["localhost", "127.0.0.1", "[::1]", "tauri.localhost", "wendaflow.localhost"].includes(window.location.hostname);
 
 function accountTitle(provider) {
   return { "openai-codex": "ChatGPT · Codex", openai: "ChatGPT · OpenAI", anthropic: "Claude Pro / Max", "github-copilot": "GitHub Copilot", "kimi-coding": "Kimi Code", xai: "SuperGrok / X Premium", meta: "Meta Muse" }[provider.id] || provider.name;

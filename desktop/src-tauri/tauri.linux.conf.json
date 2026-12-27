@@ -1,0 +1,20 @@
+{
+  "bundle": {
+    "resources": {
+      "../staged/app/": "app/",
+      "../staged/ui/": "ui/"
+    },
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/applications/chrome-wendaflow.localhost__-Default.desktop": "chrome-window.desktop"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/applications/chrome-wendaflow.localhost__-Default.desktop": "chrome-window.desktop"
+        }
+      }
+    }
+  }
+}

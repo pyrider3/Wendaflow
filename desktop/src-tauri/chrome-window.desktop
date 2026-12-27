@@ -1,0 +1,8 @@
+[Desktop Entry]
+# Names the Chrome window for docks and task switchers; not a second menu entry.
+Type=Application
+Name=Wendaflow
+Exec=wendaflow
+Icon=wendaflow
+StartupWMClass=chrome-wendaflow.localhost__-Default
+NoDisplay=true

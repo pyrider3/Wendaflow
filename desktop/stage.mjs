@@ -31,6 +31,7 @@ const PI = 'node_modules/@earendil-works/pi-coding-agent';
 for (const part of ['package.json', 'dist']) await copy(`${PI}/${part}`, runtime);
 for (const name of ['jiti', 'quickjs-wasi', '@silvia-odwyer/photon-node']) await copy(`node_modules/${name}`, runtime);
 
+await cp(path.join(here, 'src-tauri', 'src', 'page.js'), path.join(out, 'app', 'desktop-page.js'));
 await writeFile(path.join(out, 'app', 'package.json'), `${JSON.stringify({ name: 'wendaflow', version: pkg.version, private: true, type: 'module', license: pkg.license }, null, 2)}\n`);
 await writeFile(path.join(here, 'src-tauri', 'version.json'), `${JSON.stringify({ version: pkg.version })}\n`);
 console.log(`Staged Wendaflow ${pkg.version}`);

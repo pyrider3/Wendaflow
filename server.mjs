@@ -1,6 +1,7 @@
 import {cloudApi} from './cloud/http.mjs';
 import {cloudRelay, isLocalOrigin} from './cloud/relay.mjs';
 import { desktopRequestAllowed } from './src/desktop-guard.mjs';
+import { desktopBrowser } from './src/desktop-browser.mjs';
 import {validatePublicEndpoint,publicRequestAllowed} from './deployment/public-policy.mjs';
 import { matchesRule, suggestRule, sameRule } from './src/agents/allow-rules.mjs';
 import { expandMentions, listWorkspaceFiles } from './src/agents/mentions.mjs';
@@ -1657,8 +1658,15 @@ const personalCloud=process.env.WENDAFLOW_CLOUD_DIR?cloudApi({root:process.env.W
 // The desktop app syncs through the hosted personal cloud (WENDAFLOW_CLOUD_REMOTE=off turns this off).
 const CLOUD_REMOTE=process.env.WENDAFLOW_CLOUD_REMOTE||'https://wendaflow.qnjyxh.xyz/api';
 const cloudRemote=!PUBLIC_WEB&&!personalCloud&&CLOUD_REMOTE!=='off'?cloudRelay({remote:CLOUD_REMOTE,sessionFile:path.join(DATA_ROOT,'cloud-session.json')}):null;
+// Linux desktop app with a Chrome-family browser: the window is that browser's, and this process serves its page.
+const browserWindow = DESKTOP && process.env.WENDAFLOW_BROWSER ? desktopBrowser({
+  command: process.env.WENDAFLOW_BROWSER, dir: process.env.WENDAFLOW_BROWSER_DIR, ui: process.env.WENDAFLOW_UI, port: PORT,
+  script: await readFile(new URL('./desktop-page.js', import.meta.url), 'utf8'),
+  openExternal: openWithSystemApplication, onClosed: (code) => shutdown(code),
+}) : null;
 const server = http.createServer(async (req, res) => {
   if (DESKTOP && !desktopRequestAllowed(req, PORT)) { reply(res, 403, { error: 'Origin not allowed' }); return; }
+  if (browserWindow && await browserWindow.handle(req, res, readJson, reply)) return;
   if(personalCloud && await personalCloud.handle(req,res))return;
   if(cloudRemote && await cloudRemote.handle(req,res))return;
   if(PUBLIC_WEB){
@@ -2226,9 +2234,10 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Wendaflow local proxy: http://${HOST}:${PORT}`);
+  browserWindow?.open().catch((error) => { console.error('Browser window:', error.message); shutdown(77); });
   if (agentApi) agentApi.publish(`http://${HOST}:${PORT}`).then(() => console.log(`Wendaflow agent API: http://${HOST}:${PORT}/agent-api/v1 (token in ${agentApi.discovery})`), (error) => console.error('Agent API discovery file not written:', error.message));
 });
-const shutdown = () => { stopPiWorkers(); void (agentApi?.cleanup() || Promise.resolve()).finally(() => process.exit(0)); };
-for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, shutdown);
+function shutdown(code = 0) { stopPiWorkers(); browserWindow?.close(); void (agentApi?.cleanup() || Promise.resolve()).finally(() => process.exit(code)); }
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => shutdown());
 // The desktop window holds our stdin open: when it closes, or crashes, this process ends too.
-if (DESKTOP) { process.stdin.on('end', shutdown).on('error', shutdown).resume(); }
+if (DESKTOP) { process.stdin.on('end', () => shutdown()).on('error', () => shutdown()).on('data', (text) => { if (String(text).includes('focus')) void browserWindow?.focus(); }); }

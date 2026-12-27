@@ -53,7 +53,7 @@ fn output(command: &mut Command, limit: Duration) -> Option<String> {
 
 /// Apps opened from Finder or a launcher do not get the PATH set in shell profiles, so agents such as
 /// Codex or Claude Code would look uninstalled. Ask the user's shell for it.
-fn search_path() -> String {
+pub fn search_path() -> String {
     let current = std::env::var("PATH").unwrap_or_default();
     #[cfg(unix)]
     if let Ok(shell) = std::env::var("SHELL") {
@@ -176,7 +176,7 @@ fn app_files(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(found.to_str().and_then(|path| path.strip_prefix(r"\\?\")).map(PathBuf::from).unwrap_or(found))
 }
 
-pub fn start(app: &AppHandle, shared: &Shared, port: u16) -> Result<(), String> {
+pub fn start(app: &AppHandle, shared: &Shared, port: u16, browser: Option<&crate::browser::Browser>) -> Result<(), String> {
     stop(shared);
     let data = data_dir(app)?;
     fs::create_dir_all(&data).map_err(|error| error.to_string())?;
@@ -194,7 +194,14 @@ pub fn start(app: &AppHandle, shared: &Shared, port: u16) -> Result<(), String> 
     };
     let log_file = data.join("backend.log");
     let log = fs::File::create(&log_file).map_err(|error| error.to_string())?;
-    let child = command(&node)
+    let mut server = command(&node);
+    if let Some(browser) = browser {
+        server
+            .env("WENDAFLOW_BROWSER", &browser.program)
+            .env("WENDAFLOW_BROWSER_DIR", &browser.dir)
+            .env("WENDAFLOW_UI", files.with_file_name("ui"));
+    }
+    let child = server
         .arg(files.join("server.mjs"))
         .current_dir(&data)
         .env("PATH", path)
@@ -223,11 +230,17 @@ pub fn start(app: &AppHandle, shared: &Shared, port: u16) -> Result<(), String> 
 }
 
 fn healthy(port: u16) -> bool {
-    let Ok(mut stream) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) else { return false };
+    get(port, "/health").is_some()
+}
+
+/// The answer to a GET request to the backend, or None if it did not succeed.
+pub fn get(port: u16, path: &str) -> Option<String> {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).ok()?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let request = format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    let request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     let mut answer = String::new();
-    stream.write_all(request.as_bytes()).is_ok() && stream.read_to_string(&mut answer).is_ok() && answer.starts_with("HTTP/1.1 200")
+    let done = stream.write_all(request.as_bytes()).is_ok() && stream.read_to_string(&mut answer).is_ok() && answer.starts_with("HTTP/1.1 200");
+    done.then_some(answer)
 }
 
 pub fn stop(shared: &Shared) {

@@ -41,3 +41,16 @@ const checks = { window: !!r.window?.state && (r.window.kind === "mac" || (r.win
 console.log(checks);
 process.exit(Object.values(checks).every(Boolean) ? 0 : 1);
 '
+# On Linux the app prefers an installed Chrome; check that window too, with the data the first run left behind.
+if [ "${RUNNER_OS:-Linux}" = Linux ] && command -v google-chrome-stable >/dev/null; then
+  env -u WENDAFLOW_SMOKE -u WENDAFLOW_SMOKE_STAY xvfb-run -a wendaflow & pid=$!
+  opened=no
+  for _ in $(seq 60); do
+    port="$(cat "$HOME/.local/share/xyz.qnjyxh.wendaflow/browser/port" 2>/dev/null || true)"
+    if [ -n "$port" ] && curl -s "http://127.0.0.1:$port/desktop/status" | grep -q true; then opened=yes; break; fi
+    sleep 1
+  done
+  kill "$pid" 2>/dev/null || true
+  cat "$work/data/backend.log" || true
+  echo "Chrome window opened: $opened"; [ "$opened" = yes ]
+fi

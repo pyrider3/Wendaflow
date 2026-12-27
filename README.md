@@ -69,6 +69,8 @@
 | Mac（Intel 与 M 系列通用，macOS 13.5+） | `mac-universal.dmg` |
 | Linux（x64） | `.deb`、`.rpm`，或解压即用的 `.tar.xz` |
 
+Linux 上如果装有 Chrome、Chromium、Edge、Brave 或 Vivaldi，Wendaflow 会用它打开一个独立窗口，画面更流畅；没有时使用系统自带的 WebKitGTK。想固定使用 WebKitGTK，启动时设置 `WENDAFLOW_WEBVIEW=1`。
+
 - 安装包没有付费的开发者签名。Mac 第一次打开要在“系统设置 → 隐私与安全性”里允许；Windows 提示“未知发布者”时，点“更多信息 → 仍要运行”。
 - 本机没有 Node.js 22.19+ 时，第一次打开会自动下载一份官方 Node.js（约 30 MB，只下一次），只给 Wendaflow 用。
 - 桌面版的画布单独存放。要和网页版互通，可以登录同一个云账号同步，或导出、导入 WDF。
@@ -241,6 +243,7 @@ Wendaflow 以 [GNU Affero General Public License v3.0](LICENSE) 开源。你可�
 - [画布性能验证（2026-10-25）](PERFORMANCE_2026-10-25.md)
 - [黑色主题可读性检查（2026-10-27）](BLACK_READABILITY_2026-10-27.md)
 - [界面与框选修复（2026-10-29）](UI_FIXES_2026-10-29.md)
+- [0.2.18 更新说明](RELEASE_0.2.18.md)
 - [0.2.17 更新说明](RELEASE_0.2.17.md)
 - [0.2.16 更新说明](RELEASE_0.2.16.md)
 - [0.2.15 更新说明](RELEASE_0.2.15.md)

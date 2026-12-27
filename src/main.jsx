@@ -109,7 +109,7 @@ import {
 import { chatOptionSupport, contextAttachments, contextMessages, contextPlan, listOllamaModels, streamCloud, streamOllama } from './modelGateway';
 
 const OFFICIAL_NOTIFICATION_SERVER = 'https://wendaflow.qnjyxh.xyz';
-const APP_VERSION = '0.2.17';
+const APP_VERSION = '0.2.18';
 
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta';
 const CLOUD_FORMAT_PRESETS = {

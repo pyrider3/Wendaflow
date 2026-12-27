@@ -1,6 +1,10 @@
 // Runs before every page: fills in what a browser gives the web version and a bare web view does not.
 (() => {
-  const invoke = (...args) => window.__TAURI_INTERNALS__.invoke(...args);
+  // In a Chrome window (Linux) the backend does what the desktop program does elsewhere.
+  const chrome = window.__WENDAFLOW_BROWSER__;
+  const invoke = chrome
+    ? async (name, body = {}) => (await (await fetch(`/desktop/${name}`, { method: 'POST', body: JSON.stringify(body) })).json()).value
+    : (...args) => window.__TAURI_INTERNALS__.invoke(...args);
   // The files ship inside the program, so an offline cache would only serve stale ones after an update.
   try { delete Navigator.prototype.serviceWorker; } catch {}
 
@@ -26,7 +30,7 @@
   };
   const take = (anchor) => {
     if (!anchor?.href) return false;
-    if (anchor.hasAttribute('download')) { void save(anchor); return true; }
+    if (anchor.hasAttribute('download')) { if (chrome) return false; void save(anchor); return true; }
     if (/^(https?|mailto):/i.test(anchor.href) && new URL(anchor.href).origin !== location.origin) { void invoke('open_external', { url: anchor.href }); return true; }
     return false;
   };
@@ -34,17 +38,21 @@
   HTMLAnchorElement.prototype.click = function () { if (this.isConnected || !take(this)) click.call(this); };
   window.addEventListener('click', (event) => { if (!event.defaultPrevented && take(event.target?.closest?.('a[href]'))) event.preventDefault(); });
 
+  // Reports that the page is up. Outside tiling window managers the browser keeps its own title bar.
+  if (chrome) void invoke('window_state');
+  if (chrome && !chrome.frameless) return;
+
   // No system title bar: the app's top bar moves the window, and Windows and Linux get their own buttons.
   // src/components/desktop-window.css makes room for them. On Windows this script runs before <html> exists,
   // so the page's elements are only looked up when needed.
   const mac = /Mac/.test(navigator.platform);
-  const act = (action) => void invoke('window_action', { action });
+  const act = (action) => { if (!chrome || action !== 'drag') void invoke('window_action', { action }); };
   const BAND = 60;
   const CLICKABLE = 'a,button,input,select,textarea,label,summary,[contenteditable]:not([contenteditable="false"]),[tabindex]:not([tabindex="-1"]),[draggable="true"],[role="button"],[role="menuitem"],[role="tab"],[role="switch"],[role="option"],.node,.group-frame';
   const inBand = (event) => event.button === 0 && event.isPrimary !== false && event.clientY < BAND && event.target instanceof Element && !event.target.closest(CLICKABLE);
   // The top of the canvas and the top bar always move the window. Elsewhere (a dialog's backdrop, say) a plain
   // click keeps its meaning and only a real drag moves it.
-  const isBar = (target) => target === document.documentElement || target === document.body || target.closest('.topbar, .cm-topbar, .cm-sidebar-top') || target.closest('.canvas');
+  const isBar = (target) => !chrome && (target === document.documentElement || target === document.body || target.closest('.topbar, .cm-topbar, .cm-sidebar-top') || target.closest('.canvas'));
   // A double click there must not select nearby text.
   window.addEventListener('mousedown', (event) => { if (inBand(event) && isBar(event.target)) event.preventDefault(); }, true);
   let pressed = null;
@@ -92,7 +100,7 @@
     // Linux draws no shadow around a bare window, so a hairline marks its edge.
     const edge = document.createElement('div');
     edge.style.cssText = 'position:fixed;inset:0;z-index:2147483000;pointer-events:none;border:1px solid color-mix(in srgb,var(--sx-text,#26302b) 20%,transparent)';
-    const parts = /Linux/.test(navigator.platform) ? [edge, host] : [host];
+    const parts = /Linux/.test(navigator.platform) && !chrome ? [edge, host] : [host];
     // Theme colours exist inside the app's own element, so the buttons live there, and on the bare page until
     // it is drawn or if it ever goes away.
     const place = () => {

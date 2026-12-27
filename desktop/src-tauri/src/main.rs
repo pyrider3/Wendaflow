@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backend;
+mod browser;
 
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
 use std::time::Duration;
@@ -15,6 +16,8 @@ pub struct Shared {
     pub child: Mutex<Option<std::process::Child>>,
     starting: AtomicBool,
     close_answered: AtomicBool,
+    /// The window is a Chrome window, so the program has none of its own to keep it running.
+    pub in_browser: AtomicBool,
 }
 type Shell<'a> = State<'a, Arc<Shared>>;
 
@@ -34,7 +37,7 @@ fn start(app: AppHandle) {
     backend::set_state(&shared, serde_json::json!({ "stage": "starting" }));
     std::thread::spawn(move || {
         let port = app.state::<Port>().0;
-        let state = match backend::start(&app, &shared, port) {
+        let state = match backend::start(&app, &shared, port, None) {
             Ok(()) => serde_json::json!({ "stage": "ready" }),
             Err(error) => serde_json::json!({ "stage": "failed", "error": error }),
         };
@@ -112,7 +115,9 @@ fn smoke_report(app: AppHandle, report: String) {
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
+            if app.state::<Arc<Shared>>().in_browser.load(Ordering::SeqCst) {
+                browser::focus(app.state::<Arc<Shared>>().inner());
+            } else if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
@@ -120,15 +125,22 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Arc::new(Shared::default()))
-        .invoke_handler(tauri::generate_handler![boot_state, start, open_external, save_file, close_answer, window_action, window_state, smoke_report])
+        .invoke_handler(tauri::generate_handler![boot_state, start, open_external, save_file, close_answer, window_action, window_state, browser::export_storage, smoke_report])
         .setup(|app| {
-            let port = backend::free_port()?;
+            let browser = browser::find(app.handle());
+            let port = match &browser { Some(browser) => browser.port, None => backend::free_port()? };
             app.manage(Port(port));
             let mut script = format!("window.__WENDAFLOW_PROXY__ = 'http://127.0.0.1:{port}';\n{}", include_str!("page.js"));
             if std::env::var_os("WENDAFLOW_SMOKE").is_some() {
                 script.push_str(include_str!("smoke.js"));
             }
-            start(app.handle().clone());
+            if let Some(browser) = &browser {
+                if browser.must_import() {
+                    script.push_str(include_str!("export.js"));
+                }
+            } else {
+                start(app.handle().clone());
+            }
             // The window buttons are part of the page, so the window must not open larger than the screen.
             let (width, height) = app.primary_monitor().ok().flatten().map_or((1440.0, 920.0), |monitor| {
                 let free = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
@@ -136,6 +148,7 @@ fn main() {
             });
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("boot.html".into()))
                 .title("Wendaflow")
+                .visible(browser.is_none())
                 .inner_size(width, height)
                 .min_inner_size(760.0, 560.0)
                 .center()
@@ -151,6 +164,9 @@ fn main() {
             #[cfg(not(target_os = "macos"))]
             let window = window.decorations(false).shadow(true);
             let window = window.build()?;
+            if let Some(browser) = browser {
+                browser::run(app.handle().clone(), browser);
+            }
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
                 let WindowEvent::CloseRequested { api, .. } = event else { return };
@@ -173,9 +189,10 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Wendaflow could not start");
-    app.run(|app, event| {
-        if let tauri::RunEvent::Exit = event {
-            backend::stop(app.state::<Arc<Shared>>().inner());
-        }
+    app.run(|app, event| match event {
+        // Closing the program's own (start-up) window does not end it while the Chrome window is open.
+        tauri::RunEvent::ExitRequested { code: None, api, .. } if app.state::<Arc<Shared>>().in_browser.load(Ordering::SeqCst) => api.prevent_exit(),
+        tauri::RunEvent::Exit => backend::stop(app.state::<Arc<Shared>>().inner()),
+        _ => {}
     });
 }
