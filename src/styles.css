@@ -161,6 +161,11 @@ button { -webkit-appearance: none; appearance: none; color: inherit; }
 .world-scale { position: absolute; inset: 0; transform-origin: 0 0; }
 .world-scale.settling, .world-scale.settling * { transition: none !important; }
 :root[data-redraw="when-still"] .connections { backface-visibility: visible; }
+/* The cards share one layer of their own, drawn at the shown size, so they also stay sharp while panning. */
+:root[data-redraw="when-still"] .world-scale { will-change: transform; }
+/* Blurring what lies behind the bars costs this web view half of every frame while the canvas moves under them. */
+:root[data-redraw="when-still"] .app-shell :is(.node, .topbar, .topbar *, .rail, .rail *, .composer, .composer *, .canvas-hint, .wf-view-switch) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+:root[data-redraw="when-still"] .app-shell :is(.topbar .quiet-button, .rail-button, .canvas-tabs > button, .canvas-hint):not(.active) { background-color: var(--sx-raised, #fff); }
 .canvas.viewport-animating .world, .canvas.viewport-animating .connections { will-change: transform; }
 .connections { overflow: visible; }
 .connection { pointer-events: none; }
