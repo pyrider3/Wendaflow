@@ -62,6 +62,7 @@ import './quick-thought/motion.css';
 import { normalizeWdf, remapNodes } from './canvas/document.mjs';
 import {createGraphIndex, updateGraphIndex} from './canvas/graph-index.mjs';
 import {tidyLayout} from './canvas/tidy-layout.mjs';
+import { useCrispWorld } from './canvas/useCrispWorld.js';
 import {viewportTransform,needsViewportSnapshot,ConnectionGeometry,connectionPath,LatestFrame,advanceViewport} from './canvas/camera.mjs';
 import {useCanvasNodes} from './canvas/useCanvasNodes.js';
 import {detachParent} from './canvas/parents.mjs';
@@ -108,7 +109,7 @@ import {
 import { chatOptionSupport, contextAttachments, contextMessages, contextPlan, listOllamaModels, streamCloud, streamOllama } from './modelGateway';
 
 const OFFICIAL_NOTIFICATION_SERVER = 'https://wendaflow.qnjyxh.xyz';
-const APP_VERSION = '0.2.16';
+const APP_VERSION = '0.2.17';
 
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta';
 const CLOUD_FORMAT_PRESETS = {
@@ -689,6 +690,7 @@ function App() {
   const deleteTimerRef = useRef(null);
   const undoTimerRef = useRef(null);
   const worldRef = useRef(null);
+  const crispRef = useRef(null);
   const connectionsRef = useRef(null);
   const viewportSnapshotRef=useRef(viewport);
   const viewportSizeRef=useRef({width:window.innerWidth,height:window.innerHeight});
@@ -751,6 +753,7 @@ function App() {
     if(worldRef.current){worldRef.current.style.transform=transform;worldRef.current.style.setProperty('--semantic',semanticPreviewRef.current);}
     if(connectionsRef.current)connectionsRef.current.style.transform=transform;
   },[viewport]);
+  useCrispWorld({ worldRef, crispRef, connectionsRef, viewportRef, isMoving: () => viewportAnimatingRef.current || cameraGestureRef.current });
   const attachmentRef = useRef(null);
   const relationDragRef = useRef(null);
   const nodeClipboardRef = useRef([]);
@@ -6386,7 +6389,7 @@ function App() {
           })}
         </svg>
         {lineSelectionMenu && selectedConnections.length > 0 && <ExitAnimated as="section" exit={BOTTOM_TOAST_EXIT} className="line-selection-menu" onPointerDown={(event) => event.stopPropagation()}><span>{tr(`已选 ${selectedConnections.length} 条连线`,`${selectedConnections.length} connections selected`)}</span><small>{selectedConnections.some((item) => item.kind === 'parent') ? tr('包含继承关系；删除会解除父子继承。','Includes inheritance links; deleting removes the parent-child relationship.') : tr('可批量移除引用或合并关系。','Remove reference or merge links in a batch.')}</small><div><button onClick={() => { setSelectedConnections([]); setLineSelectionMenu(null); }}>{tr('取消','Cancel')}</button><button className="danger" onClick={() => removeConnections()}>{tr('删除连线','Delete links')}</button></div></ExitAnimated>}
-        <div ref={worldRef} className="world" style={{ transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`, '--semantic': previewEnabled ? semanticPreview(viewport.zoom) : 0 }}>
+        <div ref={worldRef} className="world" style={{ transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`, '--semantic': previewEnabled ? semanticPreview(viewport.zoom) : 0 }}><div ref={crispRef} className="world-scale">
           {quickThought && quickEditor && graph.byId.get(quickEditor.id) && <ThoughtEditor hints={editorHints} say={say} editor={quickEditor} node={graph.byId.get(quickEditor.id)} labels={quickCopy} onChange={value=>setQuickEditor(e=>({...e,value}))} onDone={saveQuickIdea} onCancel={cancelQuickIdea} />}
           {renderedNodes.map((node) => {
             const selectedNode = selectedIds.has(node.id) && !inspectorClosing;
@@ -6495,7 +6498,7 @@ function App() {
             const kind = {ideas:copy.idea,counterpoints:tr('反驳','Counterpoint'),actions:copy.action,questions:tr('问题','Question')}[mindMapState.mode] || tr('问题','Question');
             return <article key={`candidate-${title}-${index}`} className={`mindmap-candidate ${kept ? 'kept' : 'excluded'}`} style={{ transform: `translate(${parent.x + parentSize.width + 96}px, ${parent.y + (index - (mindMapState.suggestions.length - 1) / 2) * 126}px)` }}><small>{tr("AI 候选 ·","AI candidate · ")}{kind}</small><strong>{title}</strong></article>;
           })}
-        </div>
+        </div></div>
 
         {!quickThought && branchSource && (
           <section className={`composer ${composerClosing ? 'closing' : 'branching'} ${composerFileDragActive ? 'file-drag-active' : ''} ${mobileComposerToolsOpen ? 'mobile-tools-open' : ''}`} data-drop-label={copy.dropChat} aria-label={tr("创建分支","Create branch")} onDragEnter={handleComposerDragEnter} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={handleComposerDrop}>

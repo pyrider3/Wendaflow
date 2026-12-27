@@ -157,6 +157,10 @@ button { -webkit-appearance: none; appearance: none; color: inherit; }
 .selection-marquee { position: absolute; left: 0; top: 0; z-index: 12; border: 1px solid rgba(37,132,96,.72); border-radius: 8px; background: rgba(50,151,111,.10); box-shadow: inset 0 0 0 1px rgba(255,255,255,.55); pointer-events: none; will-change: transform, width, height; }
 .world, .connections { position: absolute; inset: 0; width: 1800px; height: 1100px; transform-origin: 0 0; backface-visibility: hidden; }
 .world { contain: layout style; }
+/* See canvas/useCrispWorld.js. */
+.world-scale { position: absolute; inset: 0; transform-origin: 0 0; }
+.world-scale.settling, .world-scale.settling * { transition: none !important; }
+:root[data-redraw="when-still"] .connections { backface-visibility: visible; }
 .canvas.viewport-animating .world, .canvas.viewport-animating .connections { will-change: transform; }
 .connections { overflow: visible; }
 .connection { pointer-events: none; }

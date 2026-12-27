@@ -241,5 +241,6 @@ Wendaflow 以 [GNU Affero General Public License v3.0](LICENSE) 开源。你可�
 - [画布性能验证（2026-10-25）](PERFORMANCE_2026-10-25.md)
 - [黑色主题可读性检查（2026-10-27）](BLACK_READABILITY_2026-10-27.md)
 - [界面与框选修复（2026-10-29）](UI_FIXES_2026-10-29.md)
+- [0.2.17 更新说明](RELEASE_0.2.17.md)
 - [0.2.16 更新说明](RELEASE_0.2.16.md)
 - [0.2.15 更新说明](RELEASE_0.2.15.md)
